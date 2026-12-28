@@ -14,6 +14,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace CapriDesktop
@@ -275,6 +276,30 @@ namespace CapriDesktop
                     if (lit < 20) throw new Exception("The glass icon " + name + " drew only " + lit + " pixels.");
                 }
                 checks.Add("PASS glass icons: all thirty-six board icons parse, look up by name and render into pixels");
+                void Near(double value, double expected, string name)
+                {
+                    if (Math.Abs(value - expected) > .0001) throw new Exception(name + " was " + value + ", expected " + expected + ".");
+                }
+                Near(GlassEase.Out.At(.25), .577341808, "Out at .25");
+                Near(GlassEase.In.At(.5), .251265242, "In at .5");
+                Near(GlassEase.Back.At(.5), 1.087400670, "Back at .5");
+                Near(GlassEase.Out.At(0), 0, "Out start");
+                Near(GlassEase.Back.At(1), 1, "Back end");
+                if (GlassEase.Back.At(.5) <= 1) throw new Exception("Back lost its overshoot.");
+                double now = Environment.TickCount;
+                var tween = new GlassTween(null);
+                double start = tween.Value("hover", 0, 100, GlassEase.Linear, now);
+                double began = tween.Value("hover", 1, 100, GlassEase.Linear, now);
+                double half = tween.Value("hover", 1, 100, GlassEase.Linear, now + 50);
+                if (start != 0 || began != 0 || Math.Abs(half - .5) > .001 || !tween.Moving) throw new Exception("A tween did not run halfway: " + began + " to " + half + ".");
+                double settled = tween.Value("hover", 1, 100, GlassEase.Linear, now + 150);
+                if (settled != 1) throw new Exception("A tween did not settle: " + settled + ".");
+                System.Threading.Thread.Sleep(150);
+                if (tween.Moving) throw new Exception("A settled tween still said it was moving.");
+                tween.Reduced = true;
+                double snap = tween.Value("hover", 0, 100, GlassEase.Back, now + 200);
+                if (snap != 0 || tween.Moving) throw new Exception("Reduced motion did not snap to its end state: " + snap + ".");
+                checks.Add("PASS glass motion: ease curves match the board samples, tweens run halfway, settle, stop their clock and snap to their end state in reduced motion");
             }
             finally { UseLook(kept); }
         }
@@ -637,6 +662,129 @@ namespace CapriDesktop
         }
     }
 
+
+    internal struct GlassCurve
+    {
+        private readonly double ax, bx, cx, ay, by, cy;
+        internal GlassCurve(double x1, double y1, double x2, double y2)
+        {
+            cx = 3 * x1;
+            bx = 3 * (x2 - x1) - cx;
+            ax = 1 - bx - cx;
+            cy = 3 * y1;
+            by = 3 * (y2 - y1) - cy;
+            ay = 1 - by - cy;
+        }
+        private double X(double u) { return ((ax * u + bx) * u + cx) * u; }
+        private double Y(double u) { return ((ay * u + by) * u + cy) * u; }
+        internal double At(double t)
+        {
+            if (t <= 0) return 0;
+            if (t >= 1) return 1;
+            double lo = 0, hi = 1, u = t;
+            for (int i = 0; i < 24; i++)
+            {
+                double error = X(u) - t;
+                if (error == 0) return Y(u);
+                if (error < 0) lo = u; else hi = u;
+                double slope = (3 * ax * u + 2 * bx) * u + cx;
+                if (slope < 1e-8) break;
+                double next = u - error / slope;
+                if (next <= lo || next >= hi) break;
+                if (Math.Abs(u - next) < 1e-10) return Y(next);
+                u = next;
+            }
+            while (hi - lo > 1e-10)
+            {
+                u = (lo + hi) * .5;
+                double x = X(u);
+                if (x == t) return Y(u);
+                if (x < t) lo = u; else hi = u;
+            }
+            return Y((lo + hi) * .5);
+        }
+    }
+
+    internal static class GlassEase
+    {
+        internal static readonly GlassCurve Out = new GlassCurve(.33, 1, .68, 1);
+        internal static readonly GlassCurve In = new GlassCurve(.11, 0, .5, 0);
+        internal static readonly GlassCurve Back = new GlassCurve(.34, 1.56, .64, 1);
+        internal static readonly GlassCurve Linear = new GlassCurve(0, 0, 1, 1);
+    }
+
+    internal sealed class GlassTween
+    {
+        private sealed class Track
+        {
+            internal double From, To, Start, End = double.NegativeInfinity;
+            internal GlassCurve Curve;
+        }
+        private readonly Dictionary<string, Track> tracks = new Dictionary<string, Track>(StringComparer.Ordinal);
+        private static readonly DispatcherTimer clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+        private readonly Action changed;
+        private bool reduced;
+        internal GlassTween(Action changed) { this.changed = changed; clock.Tick += (_, _) => Sweep(); }
+        internal bool Reduced
+        {
+            get { return reduced; }
+            set
+            {
+                if (reduced == value) return;
+                reduced = value;
+                if (!value) return;
+                foreach (Track track in tracks.Values) track.End = double.NegativeInfinity;
+                clock.Stop();
+                if (changed != null) changed();
+            }
+        }
+        internal double Value(string key, double target, double ms, GlassCurve curve, double now)
+        {
+            Track track;
+            if (!tracks.TryGetValue(key, out track)) { tracks[key] = track = new Track { From = target, To = target, Curve = curve }; return target; }
+            bool running = now < track.End;
+            if (!running && track.To == target) return target;
+            if (reduced || ms <= 0)
+            {
+                track.From = track.To = target;
+                track.End = double.NegativeInfinity;
+                return target;
+            }
+            double shown = running ? track.From + (track.To - track.From) * track.Curve.At((now - track.Start) / (track.End - track.Start)) : track.To;
+            if (track.To == target && running) { Keep(); return shown; }
+            if (track.To == target) { track.From = target; return target; }
+            track.From = shown;
+            track.To = target;
+            track.Curve = curve;
+            track.Start = now;
+            track.End = now + ms;
+            Keep();
+            return shown;
+        }
+        private void Keep()
+        {
+            if (clock.IsEnabled) return;
+            clock.Start();
+        }
+        internal void Sweep()
+        {
+            bool moving = false;
+            double now = Environment.TickCount;
+            foreach (Track track in tracks.Values) if (now < track.End) { moving = true; break; }
+            if (!moving) clock.Stop();
+            if (changed != null) changed();
+        }
+        internal bool Moving
+        {
+            get
+            {
+                double now = Environment.TickCount;
+                foreach (Track track in tracks.Values) if (now < track.End) return true;
+                return false;
+            }
+        }
+        internal void Forget(string key) { Track track; if (tracks.TryGetValue(key, out track)) { track.End = double.NegativeInfinity; tracks.Remove(key); } }
+    }
 
     internal sealed class NeonPlate : Decorator
     {
