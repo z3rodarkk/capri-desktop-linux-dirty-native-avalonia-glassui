@@ -263,6 +263,18 @@ namespace CapriDesktop
                     if (CountLit(shapes, new PixelRect(18, 62, 8, 8)) != 0) throw new Exception("A glass rim was solid in its middle.");
                 }
                 checks.Add("PASS glass shapes: cut corners, hollow rims, ellipses and brackets all render");
+                if (GlassIcons.Count != 36) throw new Exception("The glass icon set has " + GlassIcons.Count + " icons, not 36.");
+                string[] wanted = { "apps", "mods", "sliders", "computer", "scan", "weather", "hourglass", "games", "music", "clips", "code", "files", "maker", "brain", "gifs", "holo", "full", "camera", "room", "phone", "call", "skin", "spark", "face", "you", "wave", "moves", "keys", "shard", "trash", "eye", "habits", "speaker", "search", "quiet", "mic" };
+                foreach (string name in wanted) if (!GlassIcons.Has(name)) throw new Exception("The glass icon set is missing " + name + ".");
+                foreach (string name in wanted)
+                {
+                    var shot = new RenderTargetBitmap(new PixelSize(26, 26), new Vector(96, 96));
+                    using (var layer = shot.CreateDrawingContext()) GlassIcons.Draw(layer, name, new Rect(1, 1, 24, 24), GlassInk);
+                    int lit = CountLit(shot, new PixelRect(0, 0, 26, 26));
+                    shot.Dispose();
+                    if (lit < 20) throw new Exception("The glass icon " + name + " drew only " + lit + " pixels.");
+                }
+                checks.Add("PASS glass icons: all thirty-six board icons parse, look up by name and render into pixels");
             }
             finally { UseLook(kept); }
         }
@@ -544,6 +556,87 @@ namespace CapriDesktop
             return input;
         }
     }
+
+    internal sealed class GlassIconPart
+    {
+        internal readonly Geometry Shape;
+        internal readonly double Opacity;
+        internal GlassIconPart(string data, bool evenOdd = false, double opacity = 1)
+        {
+            Shape = Geometry.Parse(data);
+            if (evenOdd && Shape is PathGeometry path) path.FillRule = FillRule.EvenOdd;
+            Opacity = opacity;
+        }
+    }
+
+    internal sealed class GlassIcon
+    {
+        internal readonly string Name;
+        internal readonly double Width, Height;
+        internal readonly GlassIconPart[] Parts;
+        internal GlassIcon(string name, double width, double height, params GlassIconPart[] parts) { Name = name; Width = width; Height = height; Parts = parts; }
+    }
+
+    internal static class GlassIcons
+    {
+        internal static int Count { get { return icons.Length; } }
+        private static readonly GlassIcon[] icons =
+        {
+            new GlassIcon("apps", 24, 24, new GlassIconPart("M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM17 12.6l4.4 4.4-4.4 4.4-4.4-4.4z")),
+            new GlassIcon("mods", 24, 24, new GlassIconPart("M4 6h4V5a2 2 0 1 1 4 0v1h4v4h1a2 2 0 1 1 0 4h-1v6h-4v-1a2 2 0 1 0-4 0v1H4v-6h1a2 2 0 1 0 0-4H4z")),
+            new GlassIcon("sliders", 24, 24, new GlassIconPart("M3 5h18v2H3zM3 11h18v2H3zM3 17h18v2H3zM7 3.5h3v5H7zM14 9.5h3v5h-3zM9 15.5h3v5H9z")),
+            new GlassIcon("computer", 24, 24, new GlassIconPart("M2.5 3.5h19v13h-19zM4.5 5.5v9h15v-9zM8.5 8h2.5v2.5H8.5zM13 8h2.5v2.5H13zM9 12.2h6v1H9z", true), new GlassIconPart("M10 17.5h4v2h3v2H7v-2h3z")),
+            new GlassIcon("scan", 24, 24, new GlassIconPart("M2.5 2.5H9v2.2H4.7V9H2.5zM15 2.5h6.5V9h-2.2V4.7H15zM2.5 15h2.2v4.3H9v2.2H2.5zM19.3 15h2.2v6.5H15v-2.2h4.3z"), new GlassIconPart("M12 6.8 17.2 12 12 17.2 6.8 12zM12 9.9 9.9 12l2.1 2.1 2.1-2.1z", true)),
+            new GlassIcon("weather", 24, 24, new GlassIconPart("M8.5 3.8a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4z", opacity: .6), new GlassIconPart("M7 20.5h11.2a4.1 4.1 0 0 0 .8-8.12 5.7 5.7 0 0 0-10.9-1.3A4.75 4.75 0 0 0 7 20.5z")),
+            new GlassIcon("hourglass", 24, 24, new GlassIconPart("M5.5 2.5h13v2.2h-1.3c0 3.3-2 5.4-3.9 6.8v1c1.9 1.4 3.9 3.5 3.9 6.8h1.3v2.2h-13v-2.2h1.3c0-3.3 2-5.4 3.9-6.8v-1C8.8 10.1 6.8 8 6.8 4.7H5.5zM9.1 4.7c.2 2.2 1.5 3.6 2.9 4.6 1.4-1 2.7-2.4 2.9-4.6z", true)),
+            new GlassIcon("games", 24, 24, new GlassIconPart("M7 7h10c2.8 0 4.6 2.2 5 5.2l.8 5.1c.3 1.8-1.7 3-3.1 1.8L16.8 17H7.2l-2.9 2.1c-1.4 1.2-3.4 0-3.1-1.8l.8-5.1C2.4 9.2 4.2 7 7 7zM7.5 9.5V11H6v1.6h1.5v1.5h1.6v-1.5h1.5V11H9.1V9.5zM16.3 9.6a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zM18.4 11.9a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z", true)),
+            new GlassIcon("music", 24, 24, new GlassIconPart("M8 6.2 19 4v11.2a2.8 2.8 0 1 1-2-2.68V7.3l-7 1.4v9.6a2.8 2.8 0 1 1-2-2.68z")),
+            new GlassIcon("clips", 24, 24, new GlassIconPart("M2.5 4.5h19v15h-19zM4 6h1.6v1.6H4zM7.6 6h1.6v1.6H7.6zM11.2 6h1.6v1.6h-1.6zM14.8 6h1.6v1.6h-1.6zM18.4 6h1.6v1.6h-1.6zM4 16.4h1.6V18H4zM7.6 16.4h1.6V18H7.6zM11.2 16.4h1.6V18h-1.6zM14.8 16.4h1.6V18h-1.6zM18.4 16.4h1.6V18h-1.6zM10 9.4v5.2l4.6-2.6z", true)),
+            new GlassIcon("code", 24, 24, new GlassIconPart("M8.4 6.4 2.8 12l5.6 5.6 1.6-1.6L6 12l4-4zM15.6 6.4l5.6 5.6-5.6 5.6-1.6-1.6 4-4-4-4zM13.3 4h2.1l-4.7 16H8.6z")),
+            new GlassIcon("files", 24, 24, new GlassIconPart("M5 2h9.5L20 7.5V21a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM7.5 11v1.6h9V11zM7.5 14.5v1.6h9v-1.6zM7.5 18v1.6H13V18z", true), new GlassIconPart("M14.5 2v5.5H20z", opacity: .55)),
+            new GlassIcon("maker", 24, 24, new GlassIconPart("M9.5 3.5a3.2 3.2 0 1 1 0 6.4 3.2 3.2 0 0 1 0-6.4zM3 20.5c0-3.9 2.9-6.6 6.5-6.6 2.4 0 4.4 1.2 5.5 3.1v3.5z"), new GlassIconPart("M17.4 4.5h2.2v2.4H22v2.2h-2.4v2.4h-2.2V9.1H15V6.9h2.4z")),
+            new GlassIcon("brain", 24, 24, new GlassIconPart("M11 4.2A3.2 3.2 0 0 0 6 5.6a3 3 0 0 0-2.6 4.2A3.3 3.3 0 0 0 3.6 15a3.1 3.1 0 0 0 3.2 4.1A3.2 3.2 0 0 0 11 20zM13 4.2A3.2 3.2 0 0 1 18 5.6a3 3 0 0 1 2.6 4.2A3.3 3.3 0 0 1 20.4 15a3.1 3.1 0 0 1-3.2 4.1A3.2 3.2 0 0 1 13 20zM7.4 9.1a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8.2 14.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM16.6 9.1a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM15.8 14.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z", true)),
+            new GlassIcon("gifs", 24, 24, new GlassIconPart("M4 3.5h16A1.5 1.5 0 0 1 21.5 5v10a1.5 1.5 0 0 1-1.5 1.5h-9.5l-5 4v-4H4A1.5 1.5 0 0 1 2.5 15V5A1.5 1.5 0 0 1 4 3.5zM8 7.6h2.2v2.6H8zM13.8 7.6H16v2.6h-2.2zM8.2 12h7.6a3.8 3.8 0 0 1-7.6 0z", true)),
+            new GlassIcon("holo", 24, 24, new GlassIconPart("M2.5 3h19v14h-19zM4.5 5v10h15V5z", true), new GlassIconPart("M12 6.6a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2zM7.4 15c.5-2 2.3-3 4.6-3s4.1 1 4.6 3zM9 19h6v2H9z")),
+            new GlassIcon("full", 24, 24, new GlassIconPart("M2.5 2.5h7V5H5v4.5H2.5zM14.5 2.5h7v7H19V5h-4.5zM2.5 14.5H5V19h4.5v2.5h-7zM19 14.5h2.5v7h-7V19H19z"), new GlassIconPart("M12 7.2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM8.6 16.8c.3-2.2 1.7-3.6 3.4-3.6s3.1 1.4 3.4 3.6z")),
+            new GlassIcon("camera", 24, 24, new GlassIconPart("M2 6.5h13.5v11H2zM8.75 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.75 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", true), new GlassIconPart("M16.5 10.4 22 7v10l-5.5-3.4z")),
+            new GlassIcon("room", 24, 24, new GlassIconPart("M12 2.5a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM12 6.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6zM12 8.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", true), new GlassIconPart("M10.8 16h2.4v3h-2.4zM6.5 19.5h11V22h-11z")),
+            new GlassIcon("phone", 24, 24, new GlassIconPart("M7.5 1.5h9a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-17a2 2 0 0 1 2-2zM7.5 4.5v14h9v-14zM12 19.4a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z", true)),
+            new GlassIcon("call", 24, 24, new GlassIconPart("M6.6 2.5l3 .4 1.3 4.3-2 1.6a12 12 0 0 0 6.3 6.3l1.6-2 4.3 1.3.4 3c.1.9-.6 1.8-1.5 1.9C10.9 19.9 4.1 13.1 4.7 4c.1-.9 1-1.6 1.9-1.5z")),
+            new GlassIcon("skin", 24, 24, new GlassIconPart("M12 2.5c5.2 0 9.5 3.7 9.5 8.3 0 2.9-2.4 4.4-4.6 4.4h-1.8c-1 0-1.6.9-1.2 1.8.4.8.6 1.4.6 2 0 1.6-1.2 2.5-2.5 2.5-5.2 0-9.5-4.3-9.5-9.5S6.8 2.5 12 2.5zM7.5 9.2a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11 5.7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM15.6 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z", true)),
+            new GlassIcon("spark", 24, 24, new GlassIconPart("M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z")),
+            new GlassIcon("face", 24, 24, new GlassIconPart("M4 2.5l4.2 4.3h7.6L20 2.5V13a8 8 0 0 1-16 0zM9 11.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8zM15 11.2a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z", true)),
+            new GlassIcon("you", 24, 24, new GlassIconPart("M12 3.2a4.1 4.1 0 1 1 0 8.2 4.1 4.1 0 0 1 0-8.2zM3.8 20.8c0-4.3 3.7-7.2 8.2-7.2s8.2 2.9 8.2 7.2z")),
+            new GlassIcon("wave", 24, 24, new GlassIconPart("M3 9.5h2.2v5H3zM7.4 7h2.2v10H7.4zM11.8 4.5h2.2v15h-2.2zM16.2 7.5h2.2v9h-2.2zM20.6 10h1.4v4h-1.4z")),
+            new GlassIcon("moves", 24, 24, new GlassIconPart("M12 1.8l3.6 3.6h-2.4v4.4h-2.4V5.4H8.4zM12 22.2l-3.6-3.6h2.4v-4.4h2.4v4.4h2.4zM1.8 12l3.6-3.6v2.4h4.4v2.4H5.4v2.4zM22.2 12l-3.6 3.6v-2.4h-4.4v-2.4h4.4V8.4z")),
+            new GlassIcon("keys", 24, 24, new GlassIconPart("M1.8 5.5h20.4v13H1.8zM4 7.8v2.2h2.2V7.8zM7.6 7.8v2.2h2.2V7.8zM11.2 7.8v2.2h2.2V7.8zM14.8 7.8v2.2H17V7.8zM18.4 7.8v2.2h1.8V7.8zM4 11.4v2.2h2.2v-2.2zM7.6 11.4v2.2h2.2v-2.2zM11.2 11.4v2.2h2.2v-2.2zM14.8 11.4v2.2H17v-2.2zM18.4 11.4v2.2h1.8v-2.2zM7 15v1.7h10V15z", true)),
+            new GlassIcon("shard", 24, 24, new GlassIconPart("M12 1.8 6.2 9.4 12 22.2z", opacity: .55), new GlassIconPart("M12 1.8l5.8 7.6L12 22.2z")),
+            new GlassIcon("trash", 24, 24, new GlassIconPart("M8.6 2.6h6.8l1 2.2h4.3v2.3H3.3V4.8h4.3zM5.2 8.6h13.6l-1.2 12.8H6.4zM9 11v7.8h1.8V11zM13.2 11v7.8H15V11z", true)),
+            new GlassIcon("eye", 24, 24, new GlassIconPart("M12 4.8c5.6 0 9.5 4.7 10.7 7.2-1.2 2.5-5.1 7.2-10.7 7.2S2.5 14.5 1.3 12C2.5 9.5 6.4 4.8 12 4.8zM12 8.1a3.9 3.9 0 1 0 0 7.8 3.9 3.9 0 0 0 0-7.8zM12 10.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z", true)),
+            new GlassIcon("habits", 24, 24, new GlassIconPart("M3 4.6h18v16.6H3zM5.2 9.4v9.6h13.6V9.4zM6.8 2.2H9v4.2H6.8zM15 2.2h2.2v4.2H15z", true), new GlassIconPart("M8 14.1l1.5-1.5 1.8 1.8 4.1-4.1 1.5 1.5-5.6 5.6z")),
+            new GlassIcon("speaker", 24, 24, new GlassIconPart("M2.5 8.8h4.2l5.3-4.6v15.6l-5.3-4.6H2.5zM15.3 8.1a5.2 5.2 0 0 1 0 7.8l-1.5-1.5a3.1 3.1 0 0 0 0-4.8zM18.2 5.2a9.3 9.3 0 0 1 0 13.6l-1.5-1.5a7.2 7.2 0 0 0 0-10.6z")),
+            new GlassIcon("search", 24, 24, new GlassIconPart("M10 2.5a7.5 7.5 0 0 1 6 12l5.6 5.6-1.8 1.8-5.6-5.6A7.5 7.5 0 1 1 10 2.5zM10 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z", true)),
+            new GlassIcon("quiet", 24, 24, new GlassIconPart("M2.5 8.8h4.2l5.3-4.6v15.6l-5.3-4.6H2.5z"), new GlassIconPart("M15.4 10.1l1.1-1.1 1.9 1.9 1.9-1.9 1.1 1.1-1.9 1.9 1.9 1.9-1.1 1.1-1.9-1.9-1.9 1.9-1.1-1.1 1.9-1.9z")),
+            new GlassIcon("mic", 24, 24, new GlassIconPart("M12 2.5a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0v-7a3 3 0 0 1 3-3z"), new GlassIconPart("M5 10.5h2.2a4.8 4.8 0 0 0 9.6 0H19a7 7 0 0 1-5.9 6.9v2.6h3.4v2.2h-9v-2.2h3.4v-2.6A7 7 0 0 1 5 10.5z")),
+        };
+        private static readonly Dictionary<string, GlassIcon> byName = new Dictionary<string, GlassIcon>(StringComparer.Ordinal);
+        static GlassIcons() { foreach (GlassIcon icon in icons) byName[icon.Name] = icon; }
+        internal static bool Has(string name) { return byName.ContainsKey(name); }
+        internal static void Draw(DrawingContext context, string name, Rect box, IBrush ink)
+        {
+            GlassIcon icon;
+            if (!byName.TryGetValue(name ?? "", out icon) || box.Width <= 0 || box.Height <= 0) return;
+            double scale = Math.Min(box.Width / icon.Width, box.Height / icon.Height);
+            var at = new Point(box.X + (box.Width - icon.Width * scale) / 2, box.Y + (box.Height - icon.Height * scale) / 2);
+            using (context.PushTransform(Matrix.CreateTranslation(at.X, at.Y) * Matrix.CreateScale(scale, scale)))
+                foreach (GlassIconPart part in icon.Parts)
+                {
+                    if (part.Opacity >= 1) context.DrawGeometry(ink, null, part.Shape);
+                    else using (context.PushOpacity(part.Opacity)) context.DrawGeometry(ink, null, part.Shape);
+                }
+        }
+    }
+
 
     internal sealed class NeonPlate : Decorator
     {
