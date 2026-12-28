@@ -156,6 +156,16 @@ namespace CapriDesktop
             for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
             return true;
         }
+        private static int CountLit(RenderTargetBitmap shot, PixelRect part)
+        {
+            int lit = 0;
+            byte[] bytes = new byte[part.Width * part.Height * 4];
+            var pin = System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try { shot.CopyPixels(part, pin.AddrOfPinnedObject(), bytes.Length, part.Width * 4); }
+            finally { pin.Free(); }
+            for (int i = 0; i < part.Width * part.Height; i++) if (bytes[i * 4 + 3] > 0) lit++;
+            return lit;
+        }
         internal static IBrush GlassTint(string hex, float alpha)
         {
             Color colour = Color.Parse(hex);
@@ -237,6 +247,22 @@ namespace CapriDesktop
                     if (!ShotSame(upper, lower)) throw new Exception("A tracked label was not drawn uppercased.");
                 }
                 checks.Add("PASS glass words: letter tracking widens a label by its track, an overlong label fits with an ellipsis and tracked labels draw uppercased");
+                using (RenderTargetBitmap shapes = new RenderTargetBitmap(new PixelSize(140, 90), new Vector(96, 96)))
+                {
+                    using (var layer = shapes.CreateDrawingContext())
+                    {
+                        layer.DrawGeometry(GlassRed, null, CutBottomRight(new Rect(2, 2, 40, 40), 12));
+                        layer.DrawGeometry(GlassCyan, null, CutTopLeft(new Rect(50, 2, 40, 40), 10));
+                        layer.DrawGeometry(null, new Pen(GlassInk, 1), RimBottomRight(new Rect(2, 46, 40, 40), 10, 1));
+                        layer.DrawGeometry(null, new Pen(GlassInk, 1), RimTopLeft(new Rect(50, 46, 40, 40), 10, 1));
+                        layer.DrawGeometry(GlassGold, null, EllipseShape(new Rect(96, 2, 40, 40)));
+                        Brackets(layer, new Rect(96, 46, 40, 40), GlassWhite, 10, 2);
+                    }
+                    int lit = CountLit(shapes, new PixelRect(0, 0, 140, 90));
+                    if (lit < 400) throw new Exception("The glass shapes drew too little: " + lit + " pixels.");
+                    if (CountLit(shapes, new PixelRect(18, 62, 8, 8)) != 0) throw new Exception("A glass rim was solid in its middle.");
+                }
+                checks.Add("PASS glass shapes: cut corners, hollow rims, ellipses and brackets all render");
             }
             finally { UseLook(kept); }
         }
@@ -400,6 +426,63 @@ namespace CapriDesktop
                 c.LineTo(new Point(b.X, b.Y + tl)); c.EndFigure(true);
             }
             return path;
+        }
+        internal static Geometry Poly(params double[] xy)
+        {
+            var path = new StreamGeometry();
+            using (var c = path.Open())
+            {
+                for (int i = 0; i + 1 < xy.Length; i += 2)
+                {
+                    if (i == 0) c.BeginFigure(new Point(xy[0], xy[1]), true);
+                    else c.LineTo(new Point(xy[i], xy[i + 1]));
+                }
+                c.EndFigure(true);
+            }
+            return path;
+        }
+        internal static Geometry CutBottomRight(Rect b, double c) { return Poly(b.X, b.Y, b.Right, b.Y, b.Right, b.Bottom - c, b.Right - c, b.Bottom, b.X, b.Bottom); }
+        internal static Geometry CutTopLeft(Rect b, double c) { return Poly(b.X + c, b.Y, b.Right, b.Y, b.Right, b.Bottom, b.X, b.Bottom, b.X, b.Y + c); }
+        internal static Geometry EllipseShape(Rect b) { return new EllipseGeometry(b); }
+        internal static Geometry RimBottomRight(Rect b, double c, double w)
+        {
+            double d = c + w * .41;
+            var path = new StreamGeometry();
+            using (var g = path.Open())
+            {
+                g.SetFillRule(FillRule.EvenOdd);
+                g.BeginFigure(new Point(b.X, b.Y), true);
+                g.LineTo(new Point(b.Right, b.Y)); g.LineTo(new Point(b.Right, b.Bottom - c)); g.LineTo(new Point(b.Right - c, b.Bottom)); g.LineTo(new Point(b.X, b.Bottom));
+                g.LineTo(new Point(b.X + w, b.Y + w)); g.LineTo(new Point(b.X + w, b.Bottom - w)); g.LineTo(new Point(b.Right - d, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Bottom - d)); g.LineTo(new Point(b.Right - w, b.Y + w)); g.LineTo(new Point(b.X + w, b.Y + w));
+                g.EndFigure(true);
+            }
+            return path;
+        }
+        internal static Geometry RimTopLeft(Rect b, double c, double w)
+        {
+            double d = c + w * .41;
+            var path = new StreamGeometry();
+            using (var g = path.Open())
+            {
+                g.SetFillRule(FillRule.EvenOdd);
+                g.BeginFigure(new Point(b.X + c, b.Y), true);
+                g.LineTo(new Point(b.Right, b.Y)); g.LineTo(new Point(b.Right, b.Bottom)); g.LineTo(new Point(b.X, b.Bottom)); g.LineTo(new Point(b.X, b.Y + c));
+                g.LineTo(new Point(b.X + w, b.Y + d)); g.LineTo(new Point(b.X + w, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Y + w)); g.LineTo(new Point(b.X + d, b.Y + w));
+                g.EndFigure(true);
+            }
+            return path;
+        }
+        internal static void Brackets(DrawingContext context, Rect box, IBrush ink, double arm = 10, double width = 2)
+        {
+            var pen = new Pen(ink, width);
+            context.DrawLine(pen, new Point(box.X, box.Y + arm), new Point(box.X, box.Y));
+            context.DrawLine(pen, new Point(box.X, box.Y), new Point(box.X + arm, box.Y));
+            context.DrawLine(pen, new Point(box.Right - arm, box.Y), new Point(box.Right, box.Y));
+            context.DrawLine(pen, new Point(box.Right, box.Y), new Point(box.Right, box.Y + arm));
+            context.DrawLine(pen, new Point(box.Right, box.Bottom - arm), new Point(box.Right, box.Bottom));
+            context.DrawLine(pen, new Point(box.Right, box.Bottom), new Point(box.Right - arm, box.Bottom));
+            context.DrawLine(pen, new Point(box.X + arm, box.Bottom), new Point(box.X, box.Bottom));
+            context.DrawLine(pen, new Point(box.X, box.Bottom), new Point(box.X, box.Bottom - arm));
         }
 
         internal static bool Marked(Control control) { return TopLevel.GetTopLevel(control) is MainframeWindow window && window.Marks(control); }
