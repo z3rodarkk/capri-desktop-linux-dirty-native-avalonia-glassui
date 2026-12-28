@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -11,6 +12,8 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 
 namespace CapriDesktop
@@ -142,6 +145,17 @@ namespace CapriDesktop
             glassShade = look;
             for (int i = 0; i < GlassShipped.Length; i++) GlassSlots[i].Color = look == 0 ? GlassShipped[i] : MapGlass(GlassShipped[i], look);
         }
+        private static bool ShotSame(RenderTargetBitmap one, RenderTargetBitmap two)
+        {
+            var first = new MemoryStream();
+            var second = new MemoryStream();
+            one.Save(first);
+            two.Save(second);
+            byte[] a = first.ToArray(), b = second.ToArray();
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
         internal static IBrush GlassTint(string hex, float alpha)
         {
             Color colour = Color.Parse(hex);
@@ -203,6 +217,26 @@ namespace CapriDesktop
                 }
                 UseLook(0);
                 checks.Add("PASS glass palette: thirteen glass colours stay as shipped on Night City and follow every look grey, cyan keeps its tone, surfaces keep their alpha and clear stays clear");
+                FontFamily[] families = { Title, Label, Semi, Medium, GlassMono, Ox, OxSemi, Text, Display };
+                foreach (FontFamily family in families)
+                {
+                    var face = new Typeface(family, FontStyle.Normal, FontWeight.Bold);
+                    if (!Avalonia.Media.FontManager.Current.TryGetGlyphTypeface(face, out var glyphs)) throw new Exception("The glass font " + family + " did not load.");
+                    if (new FormattedText("CAPRI", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, 16, White).Width <= 0) throw new Exception("The glass font " + family + " measured nothing.");
+                }
+                checks.Add("PASS glass fonts: Capri Mainframe, Rajdhani Bold, SemiBold and Medium, Share Tech Mono, Oxanium Bold and SemiBold all load and measure");
+                double plain = TextWidth("TOOLS", 22, Label), tracked = TextWidth("TOOLS", 22, Label, 22 * .08);
+                if (plain <= 0 || tracked <= plain + 3 * 22 * .08 * 0.9) throw new Exception("Letter tracking did not widen a label: " + plain + " to " + tracked + ".");
+                string fitted = FittedText("HER COMPUTER", 60, 16, Label, 2, FontWeight.Bold);
+                if (fitted == "HER COMPUTER" || !fitted.EndsWith("…", StringComparison.Ordinal) || TextWidth(fitted, 16, Label, 2, FontWeight.Bold) > 60 + 0.5) throw new Exception("A tracked label did not fit with an ellipsis: " + fitted + " at " + TextWidth(fitted, 16, Label, 2, FontWeight.Bold) + ".");
+                double lowerW = TextWidth("capri", 16, Label, 2), upperW = TextWidth("CAPRI", 16, Label, 2);
+                using (RenderTargetBitmap upper = new RenderTargetBitmap(new PixelSize(120, 30), new Vector(96, 96)), lower = new RenderTargetBitmap(new PixelSize(120, 30), new Vector(96, 96)))
+                {
+                    using (var layer = upper.CreateDrawingContext()) TrackedText(layer, "capri", new Rect(0, 0, 120, 30), White, 16, Label, 2);
+                    using (var layer = lower.CreateDrawingContext()) TrackedText(layer, "CAPRI", new Rect(0, 0, 120, 30), White, 16, Label, 2);
+                    if (!ShotSame(upper, lower)) throw new Exception("A tracked label was not drawn uppercased.");
+                }
+                checks.Add("PASS glass words: letter tracking widens a label by its track, an overlong label fits with an ellipsis and tracked labels draw uppercased");
             }
             finally { UseLook(kept); }
         }
@@ -243,6 +277,13 @@ namespace CapriDesktop
 
         internal static readonly FontFamily Text = new FontFamily("avares://Capri/Assets#Barlow Semi Condensed");
         internal static readonly FontFamily Display = new FontFamily("avares://Capri/Assets#Barlow Condensed");
+        internal static readonly FontFamily Title = new FontFamily("avares://Capri/Assets#Capri Mainframe");
+        internal static readonly FontFamily Label = new FontFamily("avares://Capri/Assets#Rajdhani");
+        internal static readonly FontFamily Semi = new FontFamily("avares://Capri/Assets#Rajdhani SemiBold");
+        internal static readonly FontFamily Medium = new FontFamily("avares://Capri/Assets#Rajdhani Medium");
+        internal static readonly FontFamily GlassMono = new FontFamily("avares://Capri/Assets#Share Tech Mono");
+        internal static readonly FontFamily Ox = new FontFamily("avares://Capri/Assets#Oxanium");
+        internal static readonly FontFamily OxSemi = new FontFamily("avares://Capri/Assets#Oxanium SemiBold");
         internal const double Size = 38.0 / 3;
 
         internal static IBrush Brush(string value) { return new SolidColorBrush(Tint(value)); }
@@ -250,6 +291,11 @@ namespace CapriDesktop
         {
             return new FormattedText(Lingo.Of(text) ?? "", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface(display ? Display : Text, FontStyle.Normal, bold ? FontWeight.SemiBold : FontWeight.Normal), size, ink ?? White);
+        }
+        internal static FormattedText Words(string text, double size, bool bold, IBrush ink, FontFamily family, FontWeight weight)
+        {
+            return new FormattedText(Lingo.Of(text) ?? "", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface(family, FontStyle.Normal, weight), size, ink ?? White);
         }
 
         internal static void Write(DrawingContext context, string text, Rect box, IBrush ink, double size = Size, bool bold = false, TextAlignment align = TextAlignment.Left, bool display = false, bool top = false)
@@ -268,6 +314,78 @@ namespace CapriDesktop
             if (Words(text, size, bold, display: display).Width <= width) return text;
             while (text.Length > 0 && Words(text + "…", size, bold, display: display).Width > width) text = text.Substring(0, text.Length - 1);
             return text + "…";
+        }
+
+        internal static double TextWidth(string text, double size, FontFamily family, double track = 0, FontWeight weight = FontWeight.Bold)
+        {
+            text = text ?? "";
+            if (text.Length == 0) return 0;
+            if (track == 0) return Words(text, size, false, null, family, weight).Width;
+            var face = new Typeface(family, FontStyle.Normal, weight);
+            double width = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                width += text[i] == ' ' ? Advance(face, size, 'n') * 0.6 : Advance(face, size, text[i]);
+                if (i < text.Length - 1) width += track;
+            }
+            return width;
+        }
+        private static double Advance(Typeface face, double size, char letter)
+        {
+            return new FormattedText(letter.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, White).Width;
+        }
+        private static string FittedText(string text, double width, double size, FontFamily family, double track, FontWeight weight)
+        {
+            while (text.Length > 0 && TextWidth(text + "…", size, family, track, weight) > width) text = text.Substring(0, text.Length - 1);
+            return text + "…";
+        }
+        internal static void TrackedText(DrawingContext context, string text, Rect box, IBrush ink, double size, FontFamily family, double track, FontWeight weight = FontWeight.Bold, TextAlignment align = TextAlignment.Left, int lines = 1, bool ellipsis = false)
+        {
+            text = (Lingo.Of(text) ?? "").ToUpperInvariant();
+            if (box.Width <= 0 || box.Height <= 0 || text.Length == 0) return;
+            if (track <= 0)
+            {
+                var plain = Words(text, size, false, ink, family, weight);
+                plain.MaxTextWidth = box.Width;
+                plain.MaxTextHeight = box.Height;
+                plain.MaxLineCount = lines;
+                plain.Trimming = ellipsis ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+                plain.TextAlignment = align;
+                context.DrawText(plain, new Point(box.X, box.Y + Math.Max(0, (box.Height - plain.Height) / 2)));
+                return;
+            }
+            if (lines > 1)
+            {
+                List<string> wrapped = new List<string>();
+                foreach (string word in text.Split(' '))
+                {
+                    int at = 0;
+                    while (at < word.Length)
+                    {
+                        int take = 1;
+                        while (at + take < word.Length && TextWidth(word.Substring(at, take + 1), size, family, track, weight) <= box.Width) take++;
+                        if (wrapped.Count == lines) break;
+                        wrapped.Add(word.Substring(at, take));
+                        at += take;
+                    }
+                    if (wrapped.Count == lines) break;
+                }
+                for (int line = 0; line < wrapped.Count; line++)
+                    TrackedText(context, wrapped[line], new Rect(box.X, box.Y + line * size * 1.4, box.Width, box.Height - line * size * 1.4), ink, size, family, track, weight, align, 1, false);
+                return;
+            }
+            if (ellipsis && TextWidth(text, size, family, track, weight) > box.Width) text = FittedText(text, box.Width, size, family, track, weight);
+            var face = new Typeface(family, FontStyle.Normal, weight);
+            double width = TextWidth(text, size, family, track, weight);
+            double x = align == TextAlignment.Left ? box.X : align == TextAlignment.Center ? box.X + (box.Width - width) / 2 : box.Right - width;
+            double top = box.Y + Math.Max(0, (box.Height - size * 1.2) / 2);
+            using (context.PushClip(box))
+                for (int i = 0; i < text.Length; i++)
+                {
+                    char letter = text[i];
+                    if (letter != ' ') context.DrawText(new FormattedText(letter.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, ink), new Point(x, top));
+                    x += (letter == ' ' ? Advance(face, size, 'n') * 0.6 : Advance(face, size, letter)) + (i < text.Length - 1 ? track : 0);
+                }
         }
 
         internal static Geometry Cut(Rect b, double tl = 0, double tr = 0, double br = 5, double bl = 0)
