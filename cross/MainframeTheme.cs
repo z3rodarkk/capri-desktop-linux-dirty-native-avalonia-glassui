@@ -300,6 +300,29 @@ namespace CapriDesktop
                 double snap = tween.Value("hover", 0, 100, GlassEase.Back, now + 200);
                 if (snap != 0 || tween.Moving) throw new Exception("Reduced motion did not snap to its end state: " + snap + ".");
                 checks.Add("PASS glass motion: ease curves match the board samples, tweens run halfway, settle, stop their clock and snap to their end state in reduced motion");
+                var card = new GlassCard { Width = 200, Height = 100 };
+                var tile = new GlassTile { Icon = "computer", Tag = "DO", Name = "HER COMPUTER", Hue = 0, Width = 102, Height = 92 };
+                var chip = new GlassChip { Icon = "apps", Text = "ALL", Count = 35, Width = 70, Height = 46 };
+                tile.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); tile.Arrange(new Rect(0, 0, 102, 92));
+                chip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); chip.Arrange(new Rect(0, 0, 70, 46));
+                card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); card.Arrange(new Rect(0, 0, 200, 100));
+                Control[] widgets = { card, tile, chip };
+                foreach (Control widget in widgets)
+                {
+                    var shot = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(widget.Width), (int)Math.Ceiling(widget.Height)), new Vector(96, 96));
+                    shot.Render(widget);
+                    int lit = CountLit(shot, new PixelRect(0, 0, shot.PixelSize.Width, shot.PixelSize.Height));
+                    shot.Dispose();
+                    if (lit < 40) throw new Exception("A glass widget drew too little: " + widget.GetType().Name + " at " + lit + " pixels.");
+                }
+                var plainTile = new RenderTargetBitmap(new PixelSize(102, 92), new Vector(96, 96));
+                plainTile.Render(tile);
+                tile.Picked = true;
+                var pickedTile = new RenderTargetBitmap(new PixelSize(102, 92), new Vector(96, 96));
+                pickedTile.Render(tile);
+                if (ShotSame(plainTile, pickedTile)) throw new Exception("A picked glass tile drew no brackets.");
+                plainTile.Dispose(); pickedTile.Dispose();
+                checks.Add("PASS glass widgets: cards, tiles and chips render, a picked tile draws its brackets");
             }
             finally { UseLook(kept); }
         }
@@ -350,6 +373,15 @@ namespace CapriDesktop
         internal const double Size = 38.0 / 3;
 
         internal static IBrush Brush(string value) { return new SolidColorBrush(Tint(value)); }
+        internal static Color GlassA(string hex, double alpha) { var colour = Color.Parse(hex); return Color.FromArgb((byte)Math.Round(alpha * 255), colour.R, colour.G, colour.B); }
+        internal static int GlassShade { get { return shade; } }
+        internal static Color HueColour(int hue)
+        {
+            string[] hexes = { "#5EF0F6", "#F4D646", "#38B0FF", "#FF4F9C", "#FF5D66" };
+            return Color.Parse(hexes[Math.Clamp(hue, 0, 4)]);
+        }
+        internal static Color GlassCyanAsColor() { return ((ISolidColorBrush)GlassCyan).Color; }
+        internal static Color GlassRedAsColor() { return ((ISolidColorBrush)GlassRed).Color; }
         internal static FormattedText Words(string text, double size = Size, bool bold = false, IBrush ink = null, bool display = false)
         {
             return new FormattedText(Lingo.Of(text) ?? "", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
@@ -784,6 +816,95 @@ namespace CapriDesktop
             }
         }
         internal void Forget(string key) { Track track; if (tracks.TryGetValue(key, out track)) { track.End = double.NegativeInfinity; tracks.Remove(key); } }
+    }
+
+    internal sealed class GlassCard : Control
+    {
+        internal Color? Rim;
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color cardFill = MainframeTheme.GlassA("#180A10", .32), cardRim = Rim ?? (look > 0 ? MainframeTheme.GlassA("#E84246", .85) : MainframeTheme.GlassA("#E84246", .6));
+            if (look > 0) { cardFill = MainframeTheme.MapGlass(cardFill, look); cardRim = MainframeTheme.MapGlass(cardRim, look); }
+            context.DrawGeometry(new SolidColorBrush(cardFill), null, MainframeTheme.CutBottomRight(box, 12));
+            context.DrawGeometry(new SolidColorBrush(cardRim), null, MainframeTheme.RimBottomRight(box, 12, 1));
+        }
+    }
+
+    internal sealed class GlassTile : Control
+    {
+        internal string Icon, Tag, Name;
+        internal int Hue;
+        internal bool Picked;
+        private readonly GlassTween tween = new GlassTween(null);
+        public GlassTile()
+        {
+            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerEntered += (_, _) => { tween.Value("hover", 1, 200, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+            PointerExited += (_, _) => { tween.Value("hover", 0, 200, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+        }
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            double now = Environment.TickCount;
+            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 200, GlassEase.Out, now);
+            int look = MainframeTheme.GlassShade;
+            Color fadeTop = MainframeTheme.GlassA("#6E1622", .32), fadeBottom = MainframeTheme.GlassA("#28080E", .45), rimInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .55) : MainframeTheme.GlassA("#FF5F58", .3 + .6 * hover);
+            if (look > 0) { fadeTop = MainframeTheme.MapGlass(fadeTop, look); fadeBottom = MainframeTheme.MapGlass(fadeBottom, look); rimInk = MainframeTheme.MapGlass(rimInk, look); }
+            var shape = MainframeTheme.CutBottomRight(box, 12);
+            var fade = MainframeTheme.GlassFade(box, fadeTop, fadeBottom);
+            context.DrawGeometry(fade, null, shape);
+            MainframeTheme.GlassStripes(context, shape, box, MainframeTheme.GlassA("#FF5F58", .09), 1.5, 5);
+            context.DrawGeometry(new SolidColorBrush(rimInk), null, MainframeTheme.RimBottomRight(box, 12, 1));
+            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), MainframeTheme.GlassInk);
+            if (!string.IsNullOrEmpty(Tag)) MainframeTheme.TrackedText(context, Tag, new Rect(7, 7, box.Width - 14, 10), new SolidColorBrush(MainframeTheme.HueColour(Hue)), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
+            if (!string.IsNullOrEmpty(Name)) MainframeTheme.TrackedText(context, Name, new Rect(4, box.Bottom - 30, box.Width - 8, 24), MainframeTheme.GlassInk, 10.5, MainframeTheme.Label, 10.5 * .08, FontWeight.Bold, TextAlignment.Center, 2);
+            if (Picked) MainframeTheme.Brackets(context, new Rect(-5, -5, box.Width + 10, box.Height + 10), MainframeTheme.GlassCyan);
+            if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1, 1, box.Width - 2, box.Height - 2), 12, 1));
+        }
+    }
+
+    internal sealed class GlassChip : Control
+    {
+        internal string Icon, Text;
+        internal int Count = -1;
+        internal bool Picked;
+        internal int? Hue;
+        private readonly GlassTween tween = new GlassTween(null);
+        public GlassChip()
+        {
+            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+            PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+        }
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            double now = Environment.TickCount;
+            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now);
+            int look = MainframeTheme.GlassShade;
+            Color fill = Picked ? MainframeTheme.GlassA("#5EF0F6", .08) : IsPointerOver ? MainframeTheme.GlassA("#FF5F58", .14) : MainframeTheme.GlassA("#5A121C", .18);
+            Color ink = Picked ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassRedAsColor();
+            if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); ink = MainframeTheme.MapGlass(ink, look); }
+            context.DrawGeometry(new SolidColorBrush(fill), null, MainframeTheme.CutBottomRight(box, 6));
+            context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#FF5F58", .35)), null, MainframeTheme.RimBottomRight(box, 6, 1));
+            var iconBox = new Rect((box.Width - 18) / 2, 6.5, 18, 18);
+            IBrush iconInk = Hue.HasValue && !string.IsNullOrEmpty(Icon) ? new SolidColorBrush(MainframeTheme.HueColour(Hue.Value)) : new SolidColorBrush(ink);
+            GlassIcons.Draw(context, Icon, iconBox, iconInk);
+            string number = Count >= 0 ? Count.ToString() : null;
+            double lw = MainframeTheme.TextWidth((Text ?? "").ToUpperInvariant(), 11, MainframeTheme.Label, 11 * .14);
+            double sp = number == null ? 0 : 4, nw = number == null ? 0 : MainframeTheme.TextWidth(number, 11, MainframeTheme.Label, 11 * .14);
+            double x = box.X + (box.Width - (lw + sp + nw)) / 2;
+            MainframeTheme.TrackedText(context, Text, new Rect(x, box.Bottom - 17.5, lw + 6, 11), new SolidColorBrush(ink), 11, MainframeTheme.Label, 11 * .14);
+            if (number != null) MainframeTheme.TrackedText(context, number, new Rect(x + lw + sp, box.Bottom - 17.5, nw + 6, 11), new SolidColorBrush(Color.FromArgb((byte)(ink.A * .75), ink.R, ink.G, ink.B)), 11, MainframeTheme.Label, 11 * .14);
+            if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1, 1, box.Width - 2, box.Height - 2), 6, 1));
+        }
     }
 
     internal sealed class NeonPlate : Decorator
