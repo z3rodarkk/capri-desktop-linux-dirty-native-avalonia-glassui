@@ -95,6 +95,116 @@ namespace CapriDesktop
         {
             shade = ClampLook(look);
             for (int i = 0; i < Slots.Count; i++) Slots[i].Color = Color.Parse(Looks[shade][i]);
+            GlassUseLook(shade);
+        }
+        private static readonly Color[] GlassShipped =
+        {
+            Color.FromRgb(22, 10, 14), Color.FromRgb(34, 14, 20), Color.FromRgb(28, 12, 17), Color.FromRgb(232, 66, 70), Color.FromRgb(245, 128, 120),
+            Color.FromRgb(240, 96, 90), Color.FromRgb(255, 95, 88), Color.FromRgb(181, 112, 107), Color.FromRgb(128, 84, 84), Color.FromRgb(242, 236, 238),
+            Color.FromRgb(94, 240, 246), Color.FromRgb(30, 12, 16), Color.FromRgb(244, 214, 70)
+        };
+        private static readonly SolidColorBrush[] GlassSlots = Array.ConvertAll(GlassShipped, colour => new SolidColorBrush(colour));
+        internal static readonly IBrush GlassBase = GlassSlots[0], GlassWine = GlassSlots[1], GlassWell = GlassSlots[2], GlassBorder = GlassSlots[3], GlassInk = GlassSlots[4],
+            GlassCoral = GlassSlots[5], GlassRed = GlassSlots[6], GlassDim = GlassSlots[7], GlassFaint = GlassSlots[8], GlassWhite = GlassSlots[9],
+            GlassCyan = GlassSlots[10], GlassDark = GlassSlots[11], GlassGold = GlassSlots[12];
+        private static int glassShade = -1;
+        internal static Color MapGlass(Color colour, int look)
+        {
+            if (colour.A == 0 || look <= 0) return colour;
+            float luma = .299f * colour.R + .587f * colour.G + .114f * colour.B;
+            bool surface = luma < 90;
+            float lift = Math.Min(1, Math.Max(0, (luma - 90) / 116f));
+            bool cyan = IsCyanGlass(colour);
+            float tone;
+            if (look == 1) tone = surface ? luma * .55f : cyan ? 255 : 178 + 62 * lift;
+            else if (look == 2) tone = surface ? 255 - luma * .45f : cyan ? 0 : 92 - 70 * lift;
+            else tone = surface ? 50 + luma * .4f : cyan ? 255 : 190 + 36 * lift;
+            int grey = (int)Math.Round(Math.Max(0, Math.Min(255, tone)));
+            int alpha = surface && colour.A >= 190 ? Math.Max((int)colour.A, look == 2 ? 242 : 234) : colour.A;
+            return Color.FromArgb((byte)alpha, (byte)grey, (byte)grey, (byte)grey);
+        }
+        private static bool IsCyanGlass(Color colour)
+        {
+            int max = Math.Max(colour.R, Math.Max(colour.G, colour.B)), min = Math.Min(colour.R, Math.Min(colour.G, colour.B));
+            if (max == 0) return false;
+            float saturation = (max - min) / (float)max, brightness = max / 255f;
+            if (saturation <= .35f || brightness <= .3f) return false;
+            float delta = max - min;
+            float hue = max == colour.R ? 60f * ((colour.G - colour.B) / delta % 6)
+                : max == colour.G ? 60f * ((colour.B - colour.R) / delta + 2)
+                : 60f * ((colour.R - colour.G) / delta + 4);
+            if (hue < 0) hue += 360;
+            return hue >= 160 && hue <= 200;
+        }
+        private static void GlassUseLook(int look)
+        {
+            if (glassShade == look) return;
+            glassShade = look;
+            for (int i = 0; i < GlassShipped.Length; i++) GlassSlots[i].Color = look == 0 ? GlassShipped[i] : MapGlass(GlassShipped[i], look);
+        }
+        internal static IBrush GlassTint(string hex, float alpha)
+        {
+            Color colour = Color.Parse(hex);
+            return new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), colour.R, colour.G, colour.B));
+        }
+        internal static LinearGradientBrush GlassFade(Rect box, Color top, Color bottom)
+        {
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(box.TopLeft, RelativeUnit.Absolute),
+                EndPoint = new RelativePoint(box.BottomLeft, RelativeUnit.Absolute),
+                SpreadMethod = GradientSpreadMethod.Pad
+            };
+            int look = shade;
+            brush.GradientStops.Add(new GradientStop(look == 0 ? top : MapGlass(top, look), 0));
+            brush.GradientStops.Add(new GradientStop(look == 0 ? bottom : MapGlass(bottom, look), 1));
+            return brush;
+        }
+        internal static LinearGradientBrush ItemFade(Rect box) { return GlassFade(box, Color.FromArgb(97, 110, 22, 34), Color.FromArgb(128, 40, 8, 14)); }
+        internal static LinearGradientBrush ItemFadeOn(Rect box) { return GlassFade(box, Color.FromArgb(128, 60, 30, 44), Color.FromArgb(153, 20, 8, 14)); }
+        internal static LinearGradientBrush TileFade(Rect box) { return GlassFade(box, Color.FromArgb(82, 110, 22, 34), Color.FromArgb(115, 40, 8, 14)); }
+        internal static void GlassStripes(DrawingContext context, Geometry shape, Rect box, Color colour, double width, double every)
+        {
+            if (colour.A == 0 || every <= 0 || box.Width <= 0 || box.Height <= 0) return;
+            int look = shade;
+            Color ink = look == 0 ? colour : MapGlass(colour, look);
+            using (context.PushGeometryClip(shape))
+            {
+                var pen = new Pen(new SolidColorBrush(ink), width);
+                for (double x = box.Left - box.Height; x < box.Right; x += every)
+                    context.DrawLine(pen, new Point(x, box.Bottom), new Point(x + box.Height, box.Top));
+            }
+        }
+        internal static void GlassChecks(List<string> checks)
+        {
+            int kept = shade;
+            try
+            {
+                UseLook(0);
+                Color[] shipped = (Color[])GlassShipped.Clone();
+                IBrush[] glass = { GlassBase, GlassWine, GlassWell, GlassBorder, GlassInk, GlassCoral, GlassRed, GlassDim, GlassFaint, GlassWhite, GlassCyan, GlassDark, GlassGold };
+                for (int i = 0; i < glass.Length; i++) if (((SolidColorBrush)glass[i]).Color != shipped[i]) throw new Exception("Night City's glass colour " + i + " did not stay as shipped.");
+                Color cyan = Color.FromRgb(94, 240, 246);
+                for (int look = 1; look < 4; look++)
+                {
+                    UseLook(look);
+                    if (shade != look) throw new Exception("The glass did not follow look " + look + ".");
+                    foreach (IBrush brush in glass)
+                    {
+                        Color colour = ((SolidColorBrush)brush).Color;
+                        if (colour.R != colour.G || colour.G != colour.B) throw new Exception(MainframeTheme.LookNames[look] + " left colour in the glass: " + colour + ".");
+                    }
+                    Color mapped = MapGlass(cyan, look);
+                    if (mapped.R != mapped.G || mapped.G != mapped.B) throw new Exception("The glass cyan did not go grey in " + LookNames[look] + ".");
+                    Color surface = Color.FromArgb(255, 40, 8, 14);
+                    Color grey = MapGlass(surface, look);
+                    if (grey.A < 234) throw new Exception(LookNames[look] + " dropped a surface's alpha: " + grey.A + ".");
+                    if (MapGlass(Color.FromArgb(0, 1, 2, 3), look).A != 0) throw new Exception(LookNames[look] + " kept a clear colour.");
+                }
+                UseLook(0);
+                checks.Add("PASS glass palette: thirteen glass colours stay as shipped on Night City and follow every look grey, cyan keeps its tone, surfaces keep their alpha and clear stays clear");
+            }
+            finally { UseLook(kept); }
         }
         internal static void Repaint(Visual also)
         {

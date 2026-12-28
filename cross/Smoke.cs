@@ -165,6 +165,7 @@ namespace CapriDesktop
                 FavouritesShared.Checks(checks);
                 FavouritesChecks();
                 X11Safety.Checks(checks);
+                MainframeTheme.GlassChecks(checks);
                 SpeechAudio.Checks(checks);
                 RapidVoiceShared.Checks(checks);
                 Ears.RapidChecks(checks);
