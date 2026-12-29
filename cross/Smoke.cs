@@ -168,11 +168,17 @@ namespace CapriDesktop
                 MainframeTheme.GlassChecks(checks);
                 GlassHomeSheet homeCard = new GlassHomeSheet(pet);
                 homeCard.Sync();
-                if (homeCard.Page.Height != 704 || homeCard.Page.Width != 438) throw new Exception("The glass HOME page is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 438x704.");
+                if (homeCard.Page.Height != 1002 || homeCard.Page.Width != 544) throw new Exception("The glass mainframe is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 544x1002.");
                 if (homeCard.BrainLabel != pet.MainframeBrainKindLabel.ToUpperInvariant() || homeCard.SecurityLabel != Security.PresetName.ToUpperInvariant())
                     throw new Exception("The glass HOME card disagreed with her state: " + homeCard.BrainLabel + " / " + homeCard.SecurityLabel + " vs " + pet.MainframeBrainKindLabel + " / " + Security.PresetName);
                 if (homeCard.PointsLabel != pet.Points.Balance + " PTS") throw new Exception("The glass HOME points pill said " + homeCard.PointsLabel + " instead of " + pet.Points.Balance + " PTS.");
-                checks.Add("PASS glass home card: her brain kind, security preset and points balance match her own state");
+                if (GlassTools.All.Length != 35) throw new Exception("The glass HOME tool table has " + GlassTools.All.Length + " tools, not 35.");
+                if (GlassTools.CountOf(0) != 35 || GlassTools.CountOf(1) != 16 || GlassTools.CountOf(2) != 4 || GlassTools.CountOf(3) != 6 || GlassTools.CountOf(4) != 9) throw new Exception("The glass HOME chips counted " + GlassTools.CountOf(1) + "/" + GlassTools.CountOf(2) + "/" + GlassTools.CountOf(3) + "/" + GlassTools.CountOf(4) + " for DO/PLAY/MAKE/HER, not 16/4/6/9.");
+                List<string> az = GlassTools.Order(0, 1, "").ConvertAll(t => t.Name);
+                for (int i = 1; i < az.Count; i++) if (string.Compare(az[i - 1], az[i], StringComparison.OrdinalIgnoreCase) > 0) throw new Exception("The glass HOME A-Z order is wrong at " + az[i] + ".");
+                string kept = GlassTools.Remember(GlassTools.Remember(GlassTools.Remember("", "clips"), "music"), "clips");
+                if (kept != "clips,music") throw new Exception("The glass HOME recent list kept " + kept + ".");
+                checks.Add("PASS glass home card: her brain kind, security preset, points balance, tool table, chips, sorts and recents all match her own state");
                 // Her glass home, drawn for your eyes: the screenshot the eye test reads.
                 homeCard.Show();
                 homeCard.SavePicture(Path.Combine(folder, "home.png"));

@@ -314,7 +314,9 @@ namespace CapriDesktop
             Zoomed.LayoutTransform = new ScaleTransform(zoom, zoom);
             plate.Zoom = zoom; plate.Page = height;
             Width = Math.Min(width * zoom, Math.Max(200, area.Width / dpi - 32));
-            Height = Math.Min(Math.Min(height, 820) * zoom, Math.Max(180, area.Height / dpi - 48));
+            // Sheets whose buttons sit at the bottom stop at 820 so their feet stay on screen; a full
+            // frame taller than that (the glass mainframe) zooms to fit instead.
+            Height = Math.Min((FitsScreen ? height : Math.Min(height, 820)) * zoom, Math.Max(180, area.Height / dpi - 48));
             if (IsVisible)
             {
                 int maxX = area.Right - (int)Math.Ceiling(Width * dpi), maxY = area.Bottom - (int)Math.Ceiling(Height * dpi);
