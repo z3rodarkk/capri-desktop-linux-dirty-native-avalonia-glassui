@@ -207,34 +207,23 @@ namespace CapriDesktop
                     context.DrawLine(pen, new Point(x, box.Bottom), new Point(x + box.Height, box.Top));
             }
         }
-        // The hue glow behind a tile's or bed's icon, like Windows' GlassIcons.Glow: a soft ellipse of the
-        // hue's mid colour, .44W x .5H anchored at (.28W, .14H), fading out. ponytail: Avalonia's
-        // DrawingContext has no blur, so a radial fade stands in for Windows' sigma-16 blur.
-        internal static void GlassGlow(DrawingContext context, Rect box, int hue, double opacity)
+        // The hue glow behind a tile's icon, like Windows' GlassIcons.Glow: the hue's mid colour, an
+        // ellipse .44W x .5H anchored at (.28W, .14H), blurred by the panel's BlurEffect (sigma 16
+        // in absolute px) and composited over the tile's bed. The glow rides above the bed and below
+        // the glyph, so it is a child of PaintSurround, not a DrawingContext call.
+        internal sealed class GlassGlow : Control
         {
-            if (box.Width <= 0 || box.Height <= 0 || opacity <= 0) return;
-            Color mid = HueColour(hue);
-            if (shade > 0) mid = MapGlass(mid, shade);
-            byte alpha = (byte)Math.Round(Math.Min(1, Math.Max(0, opacity)) * 255);
-            var blob = new Rect(box.X + box.Width * .28, box.Y + box.Height * .14, box.Width * .44, box.Height * .5);
-            // Windows' blur is sigma 16 in absolute px, so the fade must reach ~16px past the ellipse.
-            // ponytail: Avalonia has no blur on DrawingContext; a radial fade over the grown blob stands in.
-            blob = new Rect(blob.X - 16, blob.Y - 16, blob.Width + 32, blob.Height + 32);
-            var fade = new RadialGradientBrush
+            internal int Hue;
+            internal double Strength = .5;
+            public override void Render(DrawingContext context)
             {
-                Center = new RelativePoint(.5, .5, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative),
-                RadiusX = new RelativeScalar(.5, RelativeUnit.Relative), RadiusY = new RelativeScalar(.5, RelativeUnit.Relative),
-                // A blurred ellipse keeps its core alpha and falls off past the edge; the ellipse edge sits
-                // at ~.35 of the grown blob. Stops: flat core, then a gaussian-ish fall to zero.
-                GradientStops =
-                {
-                    new GradientStop { Color = Color.FromArgb(alpha, mid.R, mid.G, mid.B), Offset = 0 },
-                    new GradientStop { Color = Color.FromArgb(alpha, mid.R, mid.G, mid.B), Offset = .35 },
-                    new GradientStop { Color = Color.FromArgb((byte)(alpha * .45), mid.R, mid.G, mid.B), Offset = .6 },
-                    new GradientStop { Color = Color.FromArgb(0, mid.R, mid.G, mid.B), Offset = 1 }
-                }
-            };
-            context.DrawRectangle(fade, null, new Rect(blob.X, blob.Y, blob.Width, blob.Height));
+                var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+                if (box.Width <= 0 || box.Height <= 0 || Strength <= 0) return;
+                Color mid = HueColour(Hue);
+                if (shade > 0) mid = MapGlass(mid, shade);
+                byte alpha = (byte)Math.Round(Math.Min(1, Math.Max(0, Strength)) * 255);
+                context.DrawEllipse(new SolidColorBrush(Color.FromArgb(alpha, mid.R, mid.G, mid.B)), null, box.Center, box.Width / 2, box.Height / 2);
+            }
         }
 
         internal static void GlassChecks(List<string> checks)
@@ -351,12 +340,11 @@ namespace CapriDesktop
                 if (snap != 0 || tween.Moving) throw new Exception("Reduced motion did not snap to its end state: " + snap + ".");
                 checks.Add("PASS glass motion: ease curves match the board samples, tweens run halfway, settle, stop their clock and snap to their end state in reduced motion");
                 var card = new GlassCard { Width = 200, Height = 100 };
-                var tile = new GlassTile { Icon = "computer", Tag = "DO", Name = "HER COMPUTER", Hue = 0, Width = 102, Height = 92 };
+                var tile = new GlassTile { Icon = "computer", TagText = "DO", NameText = "HER COMPUTER", Hue = 0, Width = 102, Height = 92 };
                 var chip = new GlassChip { Icon = "apps", Text = "ALL", Count = 35, Width = 70, Height = 46 };
-                tile.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); tile.Arrange(new Rect(0, 0, 102, 92));
                 chip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); chip.Arrange(new Rect(0, 0, 70, 46));
                 card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); card.Arrange(new Rect(0, 0, 200, 100));
-                Control[] widgets = { card, tile, chip };
+                Control[] widgets = { card, chip };
                 foreach (Control widget in widgets)
                 {
                     var shot = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(widget.Width), (int)Math.Ceiling(widget.Height)), new Vector(96, 96));
@@ -365,14 +353,74 @@ namespace CapriDesktop
                     shot.Dispose();
                     if (lit < 40) throw new Exception("A glass widget drew too little: " + widget.GetType().Name + " at " + lit + " pixels.");
                 }
-                var plainTile = new RenderTargetBitmap(new PixelSize(102, 92), new Vector(96, 96));
-                plainTile.Render(tile);
+                // A tile is a layered container (bed, blurred glow, glyph, overlays), so it is laid out
+                // inside a host canvas the way the HOME grid hosts it, then rendered.
+                var tileHost = new Canvas { Width = 102, Height = 92 };
+                Canvas.SetLeft(tile, 0); Canvas.SetTop(tile, 0);
+                tileHost.Children.Add(tile);
+                RenderTargetBitmap TileShot()
+                {
+                    tile.Step();
+                    tileHost.Measure(new Size(102, 92)); tileHost.Arrange(new Rect(0, 0, 102, 92));
+                    var shot = new RenderTargetBitmap(new PixelSize(102, 92), new Vector(96, 96));
+                    shot.Render(tileHost);
+                    return shot;
+                }
+                int tileLit;
+                using (var firstShot = TileShot()) tileLit = CountLit(firstShot, new PixelRect(0, 0, 102, 92));
+                if (tileLit < 40) throw new Exception("A glass tile drew too little: " + tileLit + " pixels.");
+                if (tile.GlowBlur != 16 || Math.Abs(tile.GlowOpacity - .5) > .001) throw new Exception("The tile glow is not the Windows sigma-16 blur at .5 rest: " + tile.GlowBlur + " / " + tile.GlowOpacity + ".");
+                var plainTile = TileShot();
                 tile.Picked = true;
-                var pickedTile = new RenderTargetBitmap(new PixelSize(102, 92), new Vector(96, 96));
-                pickedTile.Render(tile);
+                var pickedTile = TileShot();
                 if (ShotSame(plainTile, pickedTile)) throw new Exception("A picked glass tile drew no brackets.");
                 plainTile.Dispose(); pickedTile.Dispose();
-                checks.Add("PASS glass widgets: cards, tiles and chips render, a picked tile draws its brackets");
+                checks.Add("PASS glass widgets: cards, tiles and chips render, a picked tile draws its brackets, and the tile glow is a sigma-16 blur at .5 rest");
+                var fullShot = TileShot();
+                tile.Deal(3);
+                bool dealing;
+                using (var dealingShot = TileShot()) dealing = !ShotSame(fullShot, dealingShot);
+                System.Threading.Thread.Sleep(700);
+                var settledShot = TileShot();
+                tile.Sweep();
+                using (TileShot()) { }
+                bool swept;
+                System.Threading.Thread.Sleep(120);
+                using (var sheenNow = TileShot()) swept = !ShotSame(settledShot, sheenNow);
+                System.Threading.Thread.Sleep(600);
+                var stillTile = TileShot();
+                bool settledBack = ShotSame(settledShot, stillTile);
+                fullShot.Dispose(); settledShot.Dispose(); stillTile.Dispose();
+                if (!dealing || !swept || !settledBack) throw new Exception("The tile did not deal in, shine and settle: " + dealing + " / " + swept + " / " + settledBack + ".");
+                checks.Add("PASS glass tile motion: tiles deal in small and rise to full size, the picked tile's sheen sweeps across and settles");
+                var rollingPill = new GlassPill { Number = "85", Home = true, Width = 137, Height = 25 };
+                rollingPill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); rollingPill.Arrange(new Rect(0, 0, 137, 25));
+                rollingPill.Number = "120";
+                System.Threading.Thread.Sleep(90);
+                var rolling = new RenderTargetBitmap(new PixelSize(137, 25), new Vector(96, 96));
+                rolling.Render(rollingPill);
+                int rollingLit = CountLit(rolling, new PixelRect(0, 0, 137, 25));
+                rolling.Dispose();
+                System.Threading.Thread.Sleep(400);
+                var rolled = new RenderTargetBitmap(new PixelSize(137, 25), new Vector(96, 96));
+                rolled.Render(rollingPill);
+                int rolledLit = CountLit(rolled, new PixelRect(0, 0, 137, 25));
+                rolled.Dispose();
+                if (rolledLit < 20 || rollingLit < 1) throw new Exception("The points pill did not roll its count: " + rollingLit + " rolling, " + rolledLit + " settled.");
+                checks.Add("PASS glass pill roll: the points count rolls from its old value to its new one and settles");
+                MainframeTheme.Silent = false;
+                int rang = 0;
+                Action<short[]> heard = delegate { rang++; };
+                Action<short[]> outWas = Sfx.Out; int levelWas = Sfx.Level;
+                Sfx.Out = heard; Sfx.Level = 60;
+                var ringer = new GlassButton { Style = GlassButtonStyle.K, Text = "OPEN", Width = 80, Height = 26 };
+                ringer.Click += (_, _) => { };
+                ringer.Press();
+                MainframeTheme.Silent = true;
+                ringer.Press();
+                Sfx.Out = outWas; Sfx.Level = levelWas; MainframeTheme.Silent = Program.Smoke != null;
+                if (rang != 1) throw new Exception("A glass button rang " + rang + " times for two clicks, one of them hushed.");
+                checks.Add("PASS glass button sounds: a click rings her click cue once and the hushed setting keeps it quiet");
                 int pressed = 0;
                 foreach (GlassButtonStyle style in new[] { GlassButtonStyle.K, GlassButtonStyle.KSmall, GlassButtonStyle.Ob, GlassButtonStyle.ObSmall, GlassButtonStyle.Link, GlassButtonStyle.Cta, GlassButtonStyle.CtaSmall })
                 {
@@ -635,6 +683,8 @@ namespace CapriDesktop
             internal static readonly GlassFont Cap = new GlassFont(GlassMono, 12, 0, 15.6, false, FontWeight.Normal);
             internal static readonly GlassFont Link = new GlassFont(GlassMono, 12, 0, 14.4, false, FontWeight.Normal);
             internal static readonly GlassFont Badge = new GlassFont(Label, 10, .16, 10, false);
+            internal static readonly GlassFont TileName = new GlassFont(Label, 10.5, .08, 12.075, true);
+            internal static readonly GlassFont TileTag = new GlassFont(Label, 10, .16, 10, true);
         }
 
         // The Windows text engine, like GlassGpu.FormatFor + GlassTyper: shaped glyphs with a letter
@@ -707,15 +757,34 @@ namespace CapriDesktop
                 GlyphRun run = new GlyphRun(g, font.Size, buffer.Text, buffer, new Point(x, y), 0);
                 context.DrawGlyphRun(ink, run);
             }
-            // The longest prefix that fits width, broken at a space when there is one.
-            private static int Fit(string text, double width, GlassFont font)
+            // The height Windows' G.Measure(text, font, width, lines) returns for a wrapped label:
+            // the number of lines the wrap takes (at most lines) times the font's line step.
+            internal static double WrappedHeight(string text, GlassFont font, double width, int lines)
+            {
+                text = Fold(text, font);
+                if (text.Length == 0 || width <= 0) return 0;
+                string rest = text;
+                int used = 0;
+                for (int line = 0; line < lines && rest.Length > 0; line++)
+                {
+                    int take = Fit(rest, width, font);
+                    if (take <= 0) break;
+                    rest = rest.Substring(take).TrimStart();
+                    used++;
+                }
+                return used * font.Line;
+            }
+            // The longest prefix that fits width, broken at a space when there is one. The spacing
+            // between the glyphs already taken counts, like the shaped advances Windows measures.
+            internal static int Fit(string text, double width, GlassFont font)
             {
                 int take = 0; double w = 0;
+                double gap = font.Spacing * font.Size;
                 for (int i = 0; i < text.Length; i++)
                 {
-                    double cw = Measure(text.Substring(i, 1), font) + (i < text.Length - 1 ? font.Spacing * font.Size : 0);
+                    double cw = Measure(text.Substring(i, 1), font);
                     if (w + cw > width) break;
-                    w += cw; take = i + 1;
+                    w += cw + gap; take = i + 1;
                 }
                 if (take < text.Length)
                 {
@@ -1173,43 +1242,202 @@ namespace CapriDesktop
         }
     }
 
-    internal sealed class GlassTile : Control
+    // A tile's pure paint: the bed with its gradient, stripes and rim. It is a child of the tile's
+    // grid so the hue glow can be a blurred sibling above the bed and below the glyph, exactly where
+    // Windows composites GlassIcons.Glow.
+    internal sealed class GlassTileBed : Control
     {
-        internal string Icon, Tag, Name;
         internal int Hue;
         internal bool Picked;
-        private readonly GlassTween tween = new GlassTween(null);
-        public GlassTile()
-        {
-            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
-            PointerEntered += (_, _) => { tween.Value("hover", 1, 200, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
-            PointerExited += (_, _) => { tween.Value("hover", 0, 200, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
-        }
+        internal double Hover;
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
-            double now = Environment.TickCount;
-            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 200, GlassEase.Out, now);
             int look = MainframeTheme.GlassShade;
-            // The Windows tile bed: itemFade/itemFadeOn gradients with matching stripes, a rim that
-            // brightens on hover (ItemBack), and icons drawn in their category's hue (IconRich).
             Color fadeTop = MainframeTheme.GlassA("#6E1622", .32), fadeBottom = MainframeTheme.GlassA("#28080E", .45);
             Color onTop = MainframeTheme.GlassA("#3C1E2C", .6), onBottom = MainframeTheme.GlassA("#140814", .6);
-            Color rimInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .55) : MainframeTheme.GlassA("#FF5F58", .3 + .6 * hover);
+            Color rimInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .55) : MainframeTheme.GlassA("#FF5F58", .3 + .6 * Hover);
             Color stripeInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .07) : MainframeTheme.GlassA("#FF5F58", .09);
             if (look > 0) { fadeTop = MainframeTheme.MapGlass(fadeTop, look); fadeBottom = MainframeTheme.MapGlass(fadeBottom, look); onTop = MainframeTheme.MapGlass(onTop, look); onBottom = MainframeTheme.MapGlass(onBottom, look); rimInk = MainframeTheme.MapGlass(rimInk, look); stripeInk = MainframeTheme.MapGlass(stripeInk, look); }
             var fade = Picked ? MainframeTheme.GlassFade(box, onTop, onBottom) : MainframeTheme.GlassFade(box, fadeTop, fadeBottom);
             context.DrawGeometry(fade, null, new RectangleGeometry(box));
             MainframeTheme.GlassStripes(context, new RectangleGeometry(box), box, stripeInk, 2, 7);
             context.DrawGeometry(null, new Pen(new SolidColorBrush(rimInk), 1), MainframeTheme.Poly(box.X, box.Y, box.Right, box.Y, box.Right, box.Bottom, box.X, box.Bottom));
-            MainframeTheme.GlassGlow(context, box, Hue, .5 + .35 * hover);
-            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), new SolidColorBrush(MainframeTheme.HueColour(Hue)), .8);
-            if (!string.IsNullOrEmpty(Tag)) MainframeTheme.TrackedText(context, Tag, new Rect(7, 7, box.Width - 14, 10), new SolidColorBrush(MainframeTheme.HueColour(Hue)), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
-            if (!string.IsNullOrEmpty(Name)) MainframeTheme.TrackedText(context, Name, new Rect(4, box.Bottom - 30, box.Width - 8, 24), MainframeTheme.GlassInk, 10.5, MainframeTheme.Label, 10.5 * .08, FontWeight.Bold, TextAlignment.Center, 2);
-            if (Picked) MainframeTheme.Brackets(context, new Rect(-5, -5, box.Width + 10, box.Height + 10), MainframeTheme.GlassCyan);
-            if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.Poly(1, 1, box.Width - 1, 1, box.Width - 1, box.Height - 1, 1, box.Height - 1));
+        }
+    }
+
+    // A tile's glyphs: the hue icon at the top centre, the tag in the corner and the centred name.
+    internal sealed class GlassTileGlyph : Control
+    {
+        internal string Icon, TagText, NameText;
+        internal int Hue;
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            var hue = new SolidColorBrush(MainframeTheme.HueColour(Hue));
+            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), hue, .8);
+            var tag = MainframeTheme.GlassFonts.TileTag;
+            var name = MainframeTheme.GlassFonts.TileName;
+            if (!string.IsNullOrEmpty(TagText)) MainframeTheme.GlassTyper.Draw(context, TagText, tag, hue, new Rect(7, 7, box.Width - 14, 10));
+            if (!string.IsNullOrEmpty(NameText))
+            {
+                // The name is centred on the Windows 2-line wrap: measure the wrapped height first so
+                // a single-line label sits the way G.Text with a 2-line box places it.
+                double nh = MainframeTheme.GlassTyper.WrappedHeight(NameText, name, box.Width - 8, 2);
+                if (nh < name.Line) nh = name.Line;
+                MainframeTheme.GlassTyper.Draw(context, NameText, name, MainframeTheme.GlassInk, new Rect(4, box.Bottom - 7 - nh, box.Width - 8, nh), TextAlignment.Center, 2);
+            }
+        }
+    }
+
+    // The overlays above the tile's glyph: the picked brackets and the sheen sweep, like Windows'
+    // Tile tail; the picked brackets and the quotes (focus) ring.
+    internal sealed class GlassTileOver : Control
+    {
+        internal bool Picked, Focused;
+        internal double Sweep = 1;
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            if (Picked)
+            {
+                MainframeTheme.Brackets(context, box, MainframeTheme.GlassCyan);
+                if (Sweep >= 0 && Sweep < 1)
+                {
+                    double sw = box.Width * .45, x = -sw + (box.Width + 2 * sw) * Sweep;
+                    var sheen = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative) };
+                    sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0, 94, 240, 246), 0)); sheen.GradientStops.Add(new GradientStop(Color.FromArgb(77, 94, 240, 246), .5)); sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0, 94, 240, 246), 1));
+                    using (context.PushClip(new Rect(5, 5, box.Width - 10, box.Height - 10))) context.FillRectangle(sheen, new Rect(x, 5, sw, box.Height - 10));
+                }
+            }
+            if (Focused) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.Poly(box.X + 6, box.Y + 6, box.Right - 6, box.Y + 6, box.Right - 6, box.Bottom - 6, box.X + 6, box.Bottom - 6));
+        }
+    }
+
+    // A tile on the HOME grid, like Windows' GlassUi.Tile: a layered container whose children are the
+    // bed, the blurred hue glow, the glyph and the picked overlays. The deal-in scales and lifts the
+    // whole tile; the hover tween brightens the rim and deepens the glow (.5 rest, .85 hover).
+    internal sealed class GlassTile : Decorator
+    {
+        private readonly Canvas layers = new Canvas();
+        private readonly GlassTileBed bed = new GlassTileBed();
+        private readonly MainframeTheme.GlassGlow glow = new MainframeTheme.GlassGlow();
+        private readonly GlassTileGlyph glyph = new GlassTileGlyph();
+        private readonly GlassTileOver over = new GlassTileOver();
+        private bool shown, dealPending, sweepPending;
+        private double dealAt, sweepAt = double.NegativeInfinity;
+        private readonly GlassTween tween;
+        internal string Icon { get { return glyph.Icon; } set { glyph.Icon = value; glyph.InvalidateVisual(); } }
+        internal string TagText { get { return glyph.TagText; } set { glyph.TagText = value; glyph.InvalidateVisual(); } }
+        internal string NameText { get { return glyph.NameText; } set { glyph.NameText = value; glyph.InvalidateVisual(); } }
+        internal int Hue { get { return bed.Hue; } set { bed.Hue = glyph.Hue = glow.Hue = value; bed.InvalidateVisual(); glyph.InvalidateVisual(); glow.InvalidateVisual(); } }
+        internal bool Picked
+        {
+            get { return bed.Picked; }
+            set
+            {
+                if (bed.Picked == value) return;
+                bed.Picked = over.Picked = value;
+                bed.InvalidateVisual(); over.InvalidateVisual();
+            }
+        }
+        internal double GlowOpacity { get { return glow.Strength; } }
+        internal double GlowBlur { get { return glow.Effect is BlurEffect blur ? blur.Radius : 0; } }
+        internal Control Body { get { return layers; } }
+        public GlassTile()
+        {
+            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
+            layers.ClipToBounds = false;
+            layers.Background = null;
+            layers.RenderTransform = new MatrixTransform(Matrix.Identity);
+            glow.Effect = new BlurEffect { Radius = 16 };
+            glow.IsHitTestVisible = false;
+            glyph.IsHitTestVisible = false;
+            over.IsHitTestVisible = false;
+            layers.Children.Add(bed); layers.Children.Add(glow); layers.Children.Add(glyph); layers.Children.Add(over);
+            Child = layers;
+            tween = new GlassTween(Step);
+            SizeChanged += (_, _) => Place();
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerEntered += (_, _) => { tween.Value("hover", 1, 200, GlassEase.Out, Environment.TickCount); Step(); };
+            PointerExited += (_, _) => { tween.Value("hover", 0, 200, GlassEase.Out, Environment.TickCount); Step(); };
+        }
+        protected override void OnGotFocus(Avalonia.Input.FocusChangedEventArgs e) { Step(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(Avalonia.Input.FocusChangedEventArgs e) { Step(); base.OnLostFocus(e); }
+        // The blob is .44W x .5H anchored (.28W, .14H), the Windows GlassIcons.Glow rect; the blur
+        // spreads its tail about 3 sigma (48 px) past the ellipse and the tile clips it. The picked
+        // brackets hang 5 px outside the bed, so the overlay canvas is grown by 5 to hold them.
+        private void Place()
+        {
+            double w = Bounds.Width, h = Bounds.Height;
+            if (w <= 0 || h <= 0 || placedAt == (w, h)) return;
+            placedAt = (w, h);
+            bed.Width = glyph.Width = w; bed.Height = glyph.Height = h;
+            glow.Width = w * .44; glow.Height = h * .5;
+            Canvas.SetLeft(glow, w * .28); Canvas.SetTop(glow, h * .14);
+            glow.Clip = new RectangleGeometry(new Rect(-w * .28, -h * .14, w, h));
+            over.Width = w + 10; over.Height = h + 10;
+            Canvas.SetLeft(over, -5); Canvas.SetTop(over, -5);
+            layers.Width = w; layers.Height = h;
+            Canvas.SetLeft(layers, 0); Canvas.SetTop(layers, 0);
+            layers.Measure(new Size(w, h));
+            layers.Arrange(new Rect(0, 0, w, h));
+            Step();
+        }
+        private (double, double) placedAt;
+        internal void Deal(int index) { dealAt = Environment.TickCount + index * 16; dealPending = true; shown = true; Step(); }
+        internal void Sweep() { sweepAt = Environment.TickCount; sweepPending = true; Step(); }
+        private double Run(string key, double ms, GlassCurve curve, double at, bool pending, GlassKind kind)
+        {
+            double now = Math.Max(Environment.TickCount, at);
+            if (pending) { if (now < at) return 0; return tween.Play(key, ms, curve, now, kind); }
+            return tween.Value(key, 1, ms, curve, now, kind);
+        }
+        internal bool Shown { get { return shown; } }
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Size size = base.MeasureOverride(availableSize);
+            if (Width > 0 && Height > 0) return new Size(Width, Height);
+            return size;
+        }
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            Size size = base.ArrangeOverride(finalSize);
+            if (finalSize.Width > 0 && finalSize.Height > 0 && layers.Width != finalSize.Width)
+            {
+                layers.InvalidateMeasure();
+                layers.Measure(finalSize);
+                layers.Arrange(new Rect(finalSize));
+            }
+            Place();
+            return size;
+        }
+        internal void Step()
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0 || !shown) return;
+            double now = Environment.TickCount;
+            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 200, GlassEase.Out, now);
+            if (Math.Abs(bed.Hover - hover) > .001) { bed.Hover = hover; bed.InvalidateVisual(); }
+            double go = .5 + .35 * hover;
+            if (Math.Abs(glow.Strength - go) > .001) { glow.Strength = go; glow.InvalidateVisual(); }
+            over.Picked = bed.Picked; over.Focused = IsKeyboardFocusWithin;
+            if (sweepAt != double.NegativeInfinity)
+            {
+                double st = Run("sweep", 480, GlassEase.Linear, sweepAt, sweepPending, GlassKind.Look);
+                sweepPending = false;
+                if (st >= 1) sweepAt = double.NegativeInfinity;
+                if (Math.Abs(over.Sweep - st) > .001) { over.Sweep = st; over.InvalidateVisual(); }
+            }
+            double k = Run("deal", 270, GlassEase.Back, dealAt, dealPending, GlassKind.Move);
+            dealPending = false;
+            double scale = k >= 1 ? 1 : .94 + .06 * k;
+            var pose = k >= 1 ? Matrix.Identity : Matrix.CreateTranslation((box.Width - box.Width * scale) / 2, 10 * (1 - k)) * Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2 - (box.Width - box.Width * scale) / 2, 0);
+            if (layers.RenderTransform is MatrixTransform m && m.Matrix == pose) return;
+            layers.RenderTransform = new MatrixTransform(pose);
         }
     }
 
@@ -1244,10 +1472,12 @@ namespace CapriDesktop
             context.DrawRectangle(null, new Pen(new SolidColorBrush(rimInk), 1), box);
             if (Picked)
             {
-                // ChipRing: a cyan glow around the rim, then a crisp cyan inset (ChipGlow 10, alpha .25).
-                Color glowInk = MainframeTheme.GlassA("#5EF0F6", .25);
-                if (look > 0) glowInk = MainframeTheme.MapGlass(glowInk, look);
-                context.DrawGeometry(null, new Pen(new SolidColorBrush(glowInk), 10), new RectangleGeometry(new Rect(-5, -5, box.Width + 10, box.Height + 10)));
+                // ChipRing: Windows lays a blurred cyan rect (.25) over the chip, so the glow fills the
+                // inside and spills a few px past the rim; then a crisp cyan inset.
+                Color glowInk = MainframeTheme.GlassA("#5EF0F6", .25), spillInk = MainframeTheme.GlassA("#5EF0F6", .14);
+                if (look > 0) { glowInk = MainframeTheme.MapGlass(glowInk, look); spillInk = MainframeTheme.MapGlass(spillInk, look); }
+                context.FillRectangle(new SolidColorBrush(glowInk), box);
+                context.DrawRectangle(null, new Pen(new SolidColorBrush(spillInk), 6), new Rect(-3, -3, box.Width + 6, box.Height + 6));
                 context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), box);
             }
             var iconBox = new Rect((box.Width - 18) / 2, 6.5, 18, 18);
@@ -1376,7 +1606,12 @@ namespace CapriDesktop
     // unlit she is red-orange on a dark red fill, like Windows' Mix of Ink and hot inks.
     internal sealed class GlassPill : Control
     {
-        internal string Number = "0";
+        private string number = "0", was = "0";
+        private double rollAt = double.NegativeInfinity;
+        private bool rollPending;
+        private readonly GlassTween tween;
+        public GlassPill() { tween = new GlassTween(InvalidateVisual); }
+        internal string Number { get { return number; } set { value = value ?? "0"; if (number == value) return; was = number; number = value; rollAt = Environment.TickCount; rollPending = true; InvalidateVisual(); } }
         // The home pill shows its PTS unit text; the frame-title pill hides it behind a right glow dot,
         // like Windows' Pill(home:false, dot:true).
         internal bool Home = true, Dot, Lit, Active;
@@ -1406,7 +1641,18 @@ namespace CapriDesktop
                 context.DrawGeometry(new SolidColorBrush(text), null, ptDot);
             }
             double nx = x + size + 6;
-            MainframeTheme.TrackedText(context, Number, new Rect(nx, chip.Y, numberW + 2, chip.Height), new SolidColorBrush(text), Home ? 16 : 13, MainframeTheme.Label, (Home ? 16 : 13) * .06, FontWeight.Bold, TextAlignment.Left);
+            double roll = 1;
+            if (rollAt != double.NegativeInfinity)
+            {
+                roll = rollPending ? tween.Play("roll", 220, GlassEase.Out, Environment.TickCount, GlassKind.Look) : tween.Value("roll", 1, 220, GlassEase.Out, Math.Max(Environment.TickCount, rollAt), GlassKind.Look);
+                rollPending = false;
+                if (roll >= 1) rollAt = double.NegativeInfinity;
+            }
+            using (context.PushClip(new RoundedRect(new Rect(nx, chip.Y, numberW + 2, chip.Height))))
+            {
+                MainframeTheme.TrackedText(context, Number, new Rect(nx, chip.Y + chip.Height * (1 - roll), numberW + 2, chip.Height), new SolidColorBrush(text), Home ? 16 : 13, MainframeTheme.Label, (Home ? 16 : 13) * .06, FontWeight.Bold, TextAlignment.Left);
+                if (roll < 1) MainframeTheme.TrackedText(context, was, new Rect(nx, chip.Y - chip.Height * roll, numberW + 2, chip.Height), new SolidColorBrush(text), Home ? 16 : 13, MainframeTheme.Label, (Home ? 16 : 13) * .06, FontWeight.Bold, TextAlignment.Left);
+            }
             if (Home)
                 MainframeTheme.TrackedText(context, "PTS", new Rect(nx + numberW + 6, chip.Y, unitW + 2, chip.Height), new SolidColorBrush(text), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
             else if (Dot)

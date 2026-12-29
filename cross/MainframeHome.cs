@@ -361,7 +361,7 @@ namespace CapriDesktop
             int at = 0;
             foreach (GlassTool tool in GlassTools.Order(chipIndex, sortIndex, recent))
             {
-                var tile = new GlassTile { Icon = tool.Icon, Tag = GlassTools.Cats[tool.Cat], Name = tool.Name, Hue = tool.Cat, Picked = tool.Id == pickedId };
+                var tile = new GlassTile { Icon = tool.Icon, TagText = GlassTools.Cats[tool.Cat], NameText = tool.Name, Hue = tool.Cat, Picked = tool.Id == pickedId };
                 gridHost.Add(tile, tool.Id, Math.Round(6 + (at % 4) * 109.5), 6 + (at / 4) * 102, 99, 92);
                 string id = tool.Id;
                 tile.PointerPressed += delegate { Pick(id); };
@@ -697,11 +697,17 @@ namespace CapriDesktop
             tiles.Add(tile);
             ids.Add(id);
             contentHeight = Math.Max(contentHeight, y + h);
+            tile.Deal(tiles.Count - 1);
         }
 
         internal void Pick(string id)
         {
-            for (int i = 0; i < tiles.Count; i++) tiles[i].Picked = ids[i] == id;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                bool on = ids[i] == id;
+                if (on && !tiles[i].Picked) tiles[i].Sweep();
+                tiles[i].Picked = on;
+            }
             InvalidateVisual();
         }
 
