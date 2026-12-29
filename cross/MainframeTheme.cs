@@ -12,6 +12,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -278,6 +279,19 @@ namespace CapriDesktop
                     if (!ShotSame(upper, lower)) throw new Exception("A tracked label was not drawn uppercased.");
                 }
                 checks.Add("PASS glass words: letter tracking widens a label by its track, an overlong label fits with an ellipsis and tracked labels draw uppercased");
+                using (RenderTargetBitmap typer = new RenderTargetBitmap(new PixelSize(160, 40), new Vector(96, 96)))
+                {
+                    using (var layer = typer.CreateDrawingContext()) GlassTyper.Draw(layer, "USING", GlassFonts.Lbl, GlassRed, new Rect(20, 10, 120, 11.4));
+                    int top = -1, bottom = -1;
+                    for (int y = 0; y < 40; y++)
+                        if (CountLit(typer, new PixelRect(20, y, 120, 1)) > 0) { if (top < 0) top = y; bottom = y; }
+                    // Windows pins the baseline at box.Y + Baseline; a capital's ink top is about
+                    // .72 of the size above it, its baseline row is the bottom of the ink.
+                    double baseline = 10 + GlassFonts.Lbl.Baseline;
+                    if (top < baseline - GlassFonts.Lbl.Size * .8 || top > baseline - GlassFonts.Lbl.Size * .6) throw new Exception("The typer put USING's ink top at row " + top + " for baseline " + baseline + ".");
+                    if (Math.Abs(bottom - baseline) > 1.5) throw new Exception("The typer's ink bottom " + bottom + " is not on its baseline " + baseline + ".");
+                }
+                checks.Add("PASS glass typer: a label's ink sits on its pinned baseline");
                 using (RenderTargetBitmap shapes = new RenderTargetBitmap(new PixelSize(140, 90), new Vector(96, 96)))
                 {
                     using (var layer = shapes.CreateDrawingContext())
@@ -568,6 +582,137 @@ namespace CapriDesktop
         {
             return new FormattedText(letter.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, White).Width;
         }
+        // One Windows GlassFont: a face, a size, a letter spacing and a line height, like Windows'
+        // GlassFont record. The baseline is pinned the Windows way, (Line - ascent - descent) / 2 + ascent,
+        // so the ink sits where it does on Windows for every face.
+        internal sealed class GlassFont
+        {
+            internal readonly FontFamily Family;
+            internal readonly double Size, Spacing, Line;
+            internal readonly FontWeight Weight;
+            internal readonly bool Upper;
+            private readonly Typeface face;
+            private readonly double ascent, descent;
+            internal GlassFont(FontFamily family, double size, double spacing, double line, bool upper, FontWeight weight = FontWeight.Bold)
+            {
+                Family = family; Size = size; Spacing = spacing; Line = line; Upper = upper; Weight = weight;
+                face = new Typeface(family, FontStyle.Normal, weight);
+                GlyphTypeface glyphs;
+                try { glyphs = face.GlyphTypeface; }
+                catch { glyphs = null; }
+                if (glyphs == null) { ascent = size * .8; descent = -size * .2; return; }
+                FontMetrics m = glyphs.Metrics;
+                double scale = size / m.DesignEmHeight;
+                // DirectWrite reads ascent positive and descent negative; Avalonia reads them the other
+                // way round (ascent negative, descent positive), so flip hers to match Windows' formula.
+                ascent = -m.Ascent * scale; descent = -m.Descent * scale;
+            }
+            // Windows GlassFont.Baseline: (Line - ascent - descent) / 2 + ascent, with signed descent.
+            internal double Baseline { get { return (Line - ascent - descent) / 2 + ascent; } }
+            internal Typeface Face { get { return face; } }
+            internal double Ascent { get { return ascent; } }
+        }
+
+        // The HOME page's fonts, one for one with Windows' MainframeGlassHome.cs font table.
+        internal static class GlassFonts
+        {
+            internal static readonly GlassFont Lbl = new GlassFont(Label, 9.5, .2, 11.4, true);
+            internal static readonly GlassFont Val = new GlassFont(GlassMono, 13, 0, 17.55, false, FontWeight.Normal);
+            internal static readonly GlassFont Dim = new GlassFont(GlassMono, 11.5, 0, 15.525, false, FontWeight.Normal);
+            internal static readonly GlassFont Num = new GlassFont(GlassMono, 12.5, 0, 12.5, false, FontWeight.Normal);
+            internal static readonly GlassFont Sec = new GlassFont(Label, 11, .16, 11, true);
+            internal static readonly GlassFont Title = new GlassFont(Label, 22, .08, 28, true);
+            internal static readonly GlassFont Count = new GlassFont(Label, 15, 0, 19, true);
+            internal static readonly GlassFont Sort = new GlassFont(Label, 11, .18, 12.1, true);
+            internal static readonly GlassFont Name = new GlassFont(Label, 16, .06, 21, true);
+            internal static readonly GlassFont Type = new GlassFont(Label, 11, .18, 11, true);
+            internal static readonly GlassFont Cap = new GlassFont(GlassMono, 12, 0, 15.6, false, FontWeight.Normal);
+            internal static readonly GlassFont Link = new GlassFont(GlassMono, 12, 0, 14.4, false, FontWeight.Normal);
+            internal static readonly GlassFont Badge = new GlassFont(Label, 10, .16, 10, false);
+        }
+
+        // The Windows text engine, like GlassGpu.FormatFor + GlassTyper: shaped glyphs with a letter
+        // spacing, a fixed line step and a pinned baseline, drawn as one GlyphRun at an explicit baseline.
+        internal static class GlassTyper
+        {
+            internal static string Fold(string text, GlassFont font) { return font.Upper ? (text ?? "").ToUpperInvariant() : (text ?? ""); }
+            private static GlyphTypeface Glyphs(GlassFont font)
+            {
+                GlyphTypeface g;
+                try { g = font.Face.GlyphTypeface; } catch { g = null; }
+                return g;
+            }
+            private static ShapedBuffer Shape(string text, GlassFont font)
+            {
+                GlyphTypeface g = Glyphs(font);
+                if (g == null) return null;
+                return TextShaper.Current.ShapeText(text, new TextShaperOptions(g, font.Size, 0, CultureInfo.InvariantCulture, 0, font.Spacing * font.Size, null));
+            }
+            // The Windows measure: the shaped width (advances + spacing), with no trailing spacing.
+            internal static double Measure(string text, GlassFont font)
+            {
+                text = Fold(text, font);
+                if (text.Length == 0) return 0;
+                ShapedBuffer b = Shape(text, font);
+                if (b == null) return text.Length * font.Size * .5;
+                double w = 0;
+                for (int i = 0; i < b.Length; i++) w += b[i].GlyphAdvance;
+                return w - (text.Length > 1 ? font.Spacing * font.Size : 0);
+            }
+            // Draws text into box with Windows' align math: Left = box.X, Right = box.Right - trail - w,
+            // Center = (box.Width - trail - w) / 2. trail = spacing * size. The baseline is pinned at
+            // box.Y + Baseline, like Windows' SetLineSpacing(baseline).
+            internal static void Draw(DrawingContext context, string text, GlassFont font, IBrush ink, Rect box, TextAlignment align = TextAlignment.Left, int lines = 1)
+            {
+                text = Fold(text, font);
+                if (text.Length == 0 || box.Width <= 0 || box.Height <= 0) return;
+                if (lines > 1)
+                {
+                    // Windows wraps on words and drops what does not fit, line step = font.Line.
+                    string rest = text;
+                    for (int line = 0; line < lines && rest.Length > 0; line++)
+                    {
+                        int take = Fit(rest, box.Width, font);
+                        if (take == 0) break;
+                        Draw(context, rest.Substring(0, take), font, ink, new Rect(box.X, box.Y + line * font.Line, box.Width, font.Line), align, 1);
+                        rest = rest.Substring(take).TrimStart();
+                    }
+                    return;
+                }
+                GlyphTypeface g = Glyphs(font);
+                if (g == null) return;
+                // No box clip: Avalonia clips glyph runs against their ink bounds wrongly, so a long
+                // line is fitted to the box instead, like Windows' one-line Measure/Draw callers.
+                int fit = Fit(text, box.Width, font);
+                if (fit < text.Length) text = text.Substring(0, fit).TrimEnd();
+                if (text.Length == 0) return;
+                ShapedBuffer buffer = Shape(text, font);
+                if (buffer == null) return;
+                double trail = font.Spacing * font.Size, width = Measure(text, font);
+                double x = align == TextAlignment.Left ? box.X : align == TextAlignment.Center ? box.X + (box.Width - trail - width) / 2 : box.Right - trail - width;
+                double y = box.Y + font.Baseline;
+                GlyphRun run = new GlyphRun(g, font.Size, buffer.Text, buffer, new Point(x, y), 0);
+                context.DrawGlyphRun(ink, run);
+            }
+            // The longest prefix that fits width, broken at a space when there is one.
+            private static int Fit(string text, double width, GlassFont font)
+            {
+                int take = 0; double w = 0;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    double cw = Measure(text.Substring(i, 1), font) + (i < text.Length - 1 ? font.Spacing * font.Size : 0);
+                    if (w + cw > width) break;
+                    w += cw; take = i + 1;
+                }
+                if (take < text.Length)
+                {
+                    int space = text.LastIndexOf(' ', Math.Max(0, take - 1));
+                    if (space > 0) take = space;
+                }
+                return take;
+            }
+        }
+
         private static string FittedText(string text, double width, double size, FontFamily family, double track, FontWeight weight)
         {
             while (text.Length > 0 && TextWidth(text + "…", size, family, track, weight) > width) text = text.Substring(0, text.Length - 1);
@@ -1455,9 +1600,13 @@ namespace CapriDesktop
         internal int Lines = 1;
         internal bool KeepCase;
         internal TextAlignment Align;
+        // The Windows font, when this caption is one of the HOME page's: drawn through GlassTyper
+        // with the pinned baseline and per-glyph tracking, like Windows' g.Text.
+        internal MainframeTheme.GlassFont Face;
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            if (Face != null) { MainframeTheme.GlassTyper.Draw(context, text, Face, Ink, new Rect(0, 0, Bounds.Width, Bounds.Height), Align, Lines); return; }
             MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, Font ?? MainframeTheme.Label, Track, Weight ?? (Bold ? FontWeight.Bold : FontWeight.SemiBold), Align, Lines, Ellipsis, !KeepCase);
         }
     }
