@@ -466,7 +466,7 @@ namespace CapriDesktop
                 int groundTop = CountLit(groundShot, new PixelRect(0, 0, 438, 100));
                 groundShot.Dispose();
                 if (groundLit < 438 * 704 / 4 || groundTop < 438 * 100 / 8) throw new Exception("The glass ground did not fill with its glow: " + groundLit + " lit, " + groundTop + " at the top.");
-                checks.Add("PASS glass ground: the HOME page's ground fills with its wine glow, grid and scanlines");
+                checks.Add("PASS glass ground: the HOME page's ground fills with its flat wine and scanlines");
                 var ghostButton = new GlassButton { Style = GlassButtonStyle.KSmall, Icon = "spark" };
                 ghostButton.Width = 26; ghostButton.Height = 24;
                 ghostButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); ghostButton.Arrange(new Rect(0, 0, 26, 24));

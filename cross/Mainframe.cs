@@ -45,6 +45,9 @@ namespace CapriDesktop
         }
         internal double Zoom { get; private set; } = 1;
         internal bool GoldFrame { get { return plate.Gold; } set { if (plate.Gold == value) return; plate.Gold = value; rim.InvalidateVisual(); } }
+        // The glass mainframe crops to its own frame: no neon rim over it and no chamfer cut out of its corners.
+        protected bool Rimless { get { return !rim.IsVisible; } set { rim.IsVisible = !value; } }
+        private Geometry Shape(Size size) { return Rimless ? null : MainframeTheme.Cut(new Rect(size), 16 * Zoom, 6 * Zoom, 16 * Zoom, 6 * Zoom); }
         internal double PageHeight { get { return Page.Height; } }
         internal bool Gliding { get { return glide.IsEnabled; } }
 
@@ -102,7 +105,7 @@ namespace CapriDesktop
             Deactivated += (_, _) => ReleaseKeys();
             Page.PointerPressed += (_, e) => Program.Guard(() => { if (e.GetPosition(Page).Y < 50 && e.GetCurrentPoint(Page).Properties.IsLeftButtonPressed && (e.Source == Page || e.Source is NeonCaption)) BeginMoveDrag(e); });
             AddHandler(GotFocusEvent, (_, e) => { if (e.Source is Control control) control.BringIntoView(); });
-            SizeChanged += (_, _) => { surface.Clip = MainframeTheme.Cut(new Rect(Bounds.Size), 16 * Zoom, 6 * Zoom, 16 * Zoom, 6 * Zoom); rim.InvalidateVisual(); };
+            SizeChanged += (_, _) => { surface.Clip = Shape(Bounds.Size); rim.InvalidateVisual(); };
             Closed += (_, _) => glide.Stop();
             Opened += (_, _) => Program.Guard(ScreenChanged);
             PositionChanged += (_, _) => Program.Guard(ScreenChanged);
@@ -357,7 +360,7 @@ namespace CapriDesktop
             // Linux's window manager can still be catching up on a new size, so the picture lays her out at the size she asked for
             // and leaves the window to lay out again at its own.
             var surface = (Control)Content; var size = new Size(Width, Height); var clip = surface.Clip;
-            surface.Clip = MainframeTheme.Cut(new Rect(size), 16 * Zoom, 6 * Zoom, 16 * Zoom, 6 * Zoom);
+            surface.Clip = Shape(size);
             surface.Measure(size); surface.Arrange(new Rect(size));
             using (var bitmap = new RenderTargetBitmap(new PixelSize((int)Math.Ceiling(Width), (int)Math.Ceiling(Height)), new Vector(96, 96))) { bitmap.Render(surface); bitmap.Save(path); }
             surface.Clip = clip; surface.InvalidateMeasure();

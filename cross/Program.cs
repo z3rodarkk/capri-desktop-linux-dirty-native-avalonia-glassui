@@ -20,7 +20,8 @@ namespace CapriDesktop
         internal static string GlassShot;
         internal static bool ConnectChatGPT;
         internal static bool Companion;
-        internal static bool Glass;
+        internal static bool GlassUi;
+        internal static bool LegacyUi;
         // Smoke checks turn this on to run Guard's catch path, which otherwise rethrows in smoke runs so a bug fails them.
         internal static bool Catching;
         internal static int[] Shelf;
@@ -37,7 +38,8 @@ namespace CapriDesktop
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--companion-bridge") Companion = true;
-                if (args[i] == "--glass") Glass = true;
+                if (args[i] == "--glassui") GlassUi = true;
+                if (args[i] == "--legacyui") LegacyUi = true;
             }
             Desk.Niri = () => NiriDesktop.Start() is NiriDesktop niri ? new NiriDesk(niri) : null;
             NativeFontBootstrap.Initialize();

@@ -281,7 +281,7 @@ namespace CapriDesktop
             catch (Exception) { return 0; }
         }
 
-        internal bool MainframeOpen { get { return mainframe != null && mainframe.IsVisible && mainframe.WindowState != WindowState.Minimized; } }
+        internal bool MainframeOpen { get { return mainframe != null && mainframe.IsVisible && mainframe.WindowState != WindowState.Minimized || GlassOpen; } }
 
         private void AddModHost(ModHost host)
         {
@@ -533,9 +533,9 @@ namespace CapriDesktop
             event Action ICapriMainframe.Closed { add { closed += value; } remove { closed -= value; } }
             bool ICapriMainframe.Open { get { return capri.FromWindow(() => capri.MainframeOpen); } }
             void ICapriMainframe.Show() { capri.OnWindow(capri.OpenMainframe); }
-            void ICapriMainframe.Hide() { capri.OnWindow(delegate { if (capri.mainframe != null) capri.mainframe.WindowState = WindowState.Minimized; }); }
-            void ICapriMainframe.ShowSettings() { capri.OnWindow(delegate { capri.OpenMainframe(); capri.mainframe.OpenPage("settings"); }); }
-            void ICapriMainframe.ShowMods() { capri.OnWindow(delegate { capri.OpenMainframe(); capri.mainframe.OpenPage("mods"); }); }
+            void ICapriMainframe.Hide() { capri.OnWindow(delegate { if (capri.mainframe != null) capri.mainframe.WindowState = WindowState.Minimized; if (capri.glassHome != null) capri.glassHome.WindowState = WindowState.Minimized; }); }
+            void ICapriMainframe.ShowSettings() { capri.OnWindow(delegate { capri.GlassRoute("settings"); }); }
+            void ICapriMainframe.ShowMods() { capri.OnWindow(delegate { capri.GlassRoute("mods"); }); }
             // Pages of a mod's own are made of Windows controls, so there's never one open here to close.
             void ICapriMainframe.ClosePage() { }
 

@@ -449,8 +449,7 @@ namespace CapriDesktop
 
         internal void OpenMods()
         {
-            OpenMainframe();
-            mainframe.OpenPage("mods");
+            GlassRoute("mods");
         }
 
         internal void FinishFirstRun(bool met, string job)

@@ -166,7 +166,7 @@ namespace CapriDesktop
                 "userQuiet", shushed,
                 "asleep", Asleep,
                 "visible", IsVisible,
-                "mainframe", mainframe != null && mainframe.IsVisible,
+                "mainframe", mainframe != null && mainframe.IsVisible || GlassOpen,
                 "guards", guards,
                 "capabilities", capabilities);
         }

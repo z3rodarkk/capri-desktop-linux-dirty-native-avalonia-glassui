@@ -357,11 +357,16 @@ namespace CapriDesktop
             if (Dispatcher.UIThread.CheckAccess()) { RemoteBrainsChanged(); SettingsChanged?.Invoke(); }
             else Dispatcher.UIThread.Post(() => { RemoteBrainsChanged(); SettingsChanged?.Invoke(); });
         }
+        // --glassui makes the glass HOME sheet her frame; --legacyui (and smoke, which drives the legacy
+        // Mainframe) keeps the Neon frame. No flag never opens a frame by itself.
+        private bool GlassFrame { get { return Program.GlassUi && !Program.LegacyUi && Program.Smoke == null; } }
         internal void OpenMainframe()
         {
-            // Under --glass her HOME is the glass sheet, for the eye test; the legacy frame stays the default
-            // until the glass pages (settings, tools) are all ported. ponytail: swap the branch when they are.
-            if (Program.Glass && Program.Smoke == null) { OpenGlassHome(); return; }
+            if (GlassFrame) { OpenGlassHome(); return; }
+            OpenLegacyMainframe();
+        }
+        internal void OpenLegacyMainframe()
+        {
             if (mainframe == null)
             {
                 mainframe = new Mainframe(this);
@@ -371,7 +376,18 @@ namespace CapriDesktop
             }
             else { mainframe.Show(); mainframe.WindowState = WindowState.Normal; mainframe.Activate(); }
         }
+        // Sends a page to her frame: the glass sheet's HOME stays on it, everything else (settings,
+        // mods, tools…) opens the legacy frame until those glass pages are ported.
+        internal void GlassRoute(string page)
+        {
+            if (mainframe != null) { mainframe.OpenPage(page); return; }
+            if (GlassFrame && (page == "main" || page == "home")) { OpenMainframe(); glassHome?.ShowTab(0); return; }
+            if (glassHome != null && (page == "main" || page == "home")) { glassHome.ShowTab(0); return; }
+            OpenMainframe();
+            if (mainframe != null) mainframe.OpenPage(page);
+        }
         private GlassHomeSheet glassHome;
+        internal bool GlassOpen { get { return glassHome != null && glassHome.IsVisible && glassHome.WindowState != WindowState.Minimized; } }
         private void OpenGlassHome()
         {
             if (glassHome == null)
@@ -383,7 +399,7 @@ namespace CapriDesktop
             }
             else { glassHome.Show(); glassHome.WindowState = WindowState.Normal; glassHome.Activate(); }
         }
-        internal void CloseMainframe() { mainframe?.Shut(); }
+        internal void CloseMainframe() { mainframe?.Shut(); glassHome?.Close(); }
         private string MainframeTool(string page)
         {
             if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.Invoke(() => MainframeTool(page));
@@ -392,22 +408,22 @@ namespace CapriDesktop
                 OpenFiles(page == "notes" ? 1 : 0);
                 return "Opened Capri file editor.";
             }
-            OpenMainframe();
-            mainframe.OpenPage(page);
+            GlassRoute(page);
             return "Opened the Mainframe.";
         }
         private string ImportModTool(string path)
         {
             if (!Dispatcher.UIThread.CheckAccess()) return Dispatcher.UIThread.Invoke(() => ImportModTool(path));
             if (!File.Exists(path)) return "Couldn't import " + Mods.FileName(path) + ": it isn't there any more.";
-            OpenMainframe();
+            if (glassHome != null && mainframe == null) OpenLegacyMainframe();
+            if (mainframe == null) { GlassRoute("mods"); return "Opened the Mainframe."; }
             mainframe.OpenPage("mods");
             mainframe.ImportMod(path);
             return mainframe.ModStatusText;
         }
         private string MoveMainframe(string which)
         {
-            OpenMainframe();
+            if (Program.Smoke == null) OpenLegacyMainframe(); else OpenMainframe();
             var all = Screens.All;
             var from = mainframe.Screens.ScreenFromWindow(mainframe) ?? ScreenHere();
             int at = PickScreen(all, from, which);

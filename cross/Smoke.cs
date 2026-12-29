@@ -189,7 +189,7 @@ namespace CapriDesktop
                 }
                 GlassHomeSheet homeCard = new GlassHomeSheet(pet);
                 homeCard.Sync();
-                if (homeCard.Page.Height != 1002 || homeCard.Page.Width != 544) throw new Exception("The glass mainframe is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 544x1002.");
+                if (homeCard.Page.Height != 898 || homeCard.Page.Width != 520) throw new Exception("The glass mainframe is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 520x898.");
                 if (homeCard.BrainLabel != pet.MainframeBrainKindLabel.ToUpperInvariant() || homeCard.SecurityLabel != Security.PresetName.ToUpperInvariant())
                     throw new Exception("The glass HOME card disagreed with her state: " + homeCard.BrainLabel + " / " + homeCard.SecurityLabel + " vs " + pet.MainframeBrainKindLabel + " / " + Security.PresetName);
                 if (homeCard.PointsLabel != pet.Points.Balance.ToString("N0") + " PTS") throw new Exception("The glass HOME points pill said " + homeCard.PointsLabel + " instead of " + pet.Points.Balance.ToString("N0") + " PTS.");
