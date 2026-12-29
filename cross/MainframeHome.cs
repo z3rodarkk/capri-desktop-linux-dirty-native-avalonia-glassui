@@ -258,7 +258,7 @@ namespace CapriDesktop
             Put(Page, badgeFrame, badgeX, 281, 78, 18);
             points = new GlassPill();
             Put(Page, points, 68 + 291, 279, 137, 25);
-            brain = Cell("BRAIN", "LOCAL", 192, 318);
+            brain = Cell("BRAIN", "LOCAL", 192, 318, 65);
             brainSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "TURN OFF" }, 259, 319.5, 79, 24, "Turn off her brain");
             brainSwitch.Click += delegate { pet.SetNoAi(!pet.MainframeNoAi); Sync(); };
             voice = Cell("VOICE", "OFF", 350, 318);
@@ -278,12 +278,14 @@ namespace CapriDesktop
             maxNote = Put(Page, new GlassCaption { Text = "", Size = 10.5, Track = 10.5 * .16, Ink = MainframeTheme.GlassDim, Bold = false, Align = TextAlignment.Right }, 388, 305, 108, 14);
         }
 
-        // A state cell on the ID card: a small tracked label over a mono value.
-        private GlassCaption Cell(string label, string value, double x, double y)
+        // A state cell on the ID card: a small tracked label over a mono value. Windows' Cell takes a
+        // valueWidth (65 for BRAIN, so the value never runs under the TURN OFF button); we match it.
+        private GlassCaption Cell(string label, string value, double x, double y, double valueWidth = 146)
         {
             var head = Put(Page, new GlassCaption { Text = label, Face = MainframeTheme.GlassFonts.Lbl, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, x, y, 146, 11.4);
             AutomationProperties.SetName(head, label);
-            var line = Put(Page, new GlassCaption { Text = value, Face = MainframeTheme.GlassFonts.Val, Ink = MainframeTheme.GlassInk }, x, y + 11.4, 146, 17.55);
+            // Values clip and end in an ellipsis when they are too wide, like Windows' g.Text clip.
+            var line = Put(Page, new GlassCaption { Text = value, Face = MainframeTheme.GlassFonts.Val, Ink = MainframeTheme.GlassInk, Ellipsis = true }, x, y + 11.4, valueWidth, 17.55);
             AutomationProperties.SetName(line, label + " value");
             return line;
         }
@@ -558,6 +560,17 @@ namespace CapriDesktop
         internal string BrainLabel { get { return brain.Text; } }
         internal string SecurityLabel { get { return security.Text; } }
         internal string PointsLabel { get { return points.Number + " PTS"; } }
+        // The layout guard the smoke reads: a value box and the button beside it, in page coordinates,
+        // so no value can run under its button.
+        internal Rect BrainValueBox { get { return BoxOf(brain); } }
+        internal Rect BrainButtonBox { get { return BoxOf(brainSwitch); } }
+        internal Rect HearingValueBox { get { return BoxOf(hearing); } }
+        internal double CardRight { get { return 68 + 438; } }
+        private Rect BoxOf(Control child)
+        {
+            Point? p = child.TranslatePoint(new Point(0, 0), Page);
+            return p.HasValue ? new Rect(p.Value, child.Bounds.Size) : new Rect(0, 0, 0, 0);
+        }
 
     }
 
@@ -860,7 +873,7 @@ namespace CapriDesktop
             var badge = new Rect(10, 9, 26, 26);
             context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#F4D646", .157)), null, MainframeTheme.Poly(badge.X, badge.Y, badge.Right, badge.Y, badge.Right, badge.Bottom, badge.X, badge.Bottom));
             context.DrawRectangle(null, new Pen(new SolidColorBrush(MainframeTheme.GlassA("#F4D646", .55)), 1), badge);
-            using (context.PushTransform(Matrix.CreateTranslation(badge.X + 5.5, badge.Y + 5.5) * Matrix.CreateScale(15 / 24.0, 15 / 24.0)))
+            using (context.PushTransform(Matrix.CreateScale(15 / 24.0, 15 / 24.0) * Matrix.CreateTranslation(badge.X + 5.5, badge.Y + 5.5)))
                 context.DrawGeometry(new SolidColorBrush(gold), null, heart);
             MainframeTheme.TrackedText(context, "KEEP CAPRI & FREE MAX ONLINE", new Rect(46, 7.5, 283, 14.5), new SolidColorBrush(gold), 13, MainframeTheme.Label, 13 * .08, FontWeight.Bold, TextAlignment.Left);
             MainframeTheme.TrackedText(context, "ko-fi.com/lachysdev · optional support", new Rect(46, 23.5, 283, 13), new SolidColorBrush(MainframeTheme.GlassA("#F4E08E", .84)), 10.5, MainframeTheme.GlassMono, 0, FontWeight.Normal, TextAlignment.Left);

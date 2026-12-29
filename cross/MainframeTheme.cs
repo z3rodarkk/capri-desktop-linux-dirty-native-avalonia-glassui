@@ -662,7 +662,7 @@ namespace CapriDesktop
             // Draws text into box with Windows' align math: Left = box.X, Right = box.Right - trail - w,
             // Center = (box.Width - trail - w) / 2. trail = spacing * size. The baseline is pinned at
             // box.Y + Baseline, like Windows' SetLineSpacing(baseline).
-            internal static void Draw(DrawingContext context, string text, GlassFont font, IBrush ink, Rect box, TextAlignment align = TextAlignment.Left, int lines = 1)
+            internal static void Draw(DrawingContext context, string text, GlassFont font, IBrush ink, Rect box, TextAlignment align = TextAlignment.Left, int lines = 1, bool ellipsis = false)
             {
                 text = Fold(text, font);
                 if (text.Length == 0 || box.Width <= 0 || box.Height <= 0) return;
@@ -684,7 +684,14 @@ namespace CapriDesktop
                 // No box clip: Avalonia clips glyph runs against their ink bounds wrongly, so a long
                 // line is fitted to the box instead, like Windows' one-line Measure/Draw callers.
                 int fit = Fit(text, box.Width, font);
-                if (fit < text.Length) text = text.Substring(0, fit).TrimEnd();
+                if (fit < text.Length && ellipsis)
+                {
+                    // A value that does not fit ends in an ellipsis, like Windows' FittedText.
+                    string cut = text.Substring(0, fit).TrimEnd() + "…";
+                    while (cut.Length > 1 && Measure(cut, font) > box.Width) cut = cut.Substring(0, cut.Length - 2).TrimEnd() + "…";
+                    text = cut;
+                }
+                else if (fit < text.Length) text = text.Substring(0, fit).TrimEnd();
                 if (text.Length == 0) return;
                 ShapedBuffer buffer = Shape(text, font);
                 if (buffer == null) return;
@@ -972,7 +979,7 @@ namespace CapriDesktop
             if (!byName.TryGetValue(name ?? "", out icon) || box.Width <= 0 || box.Height <= 0) return;
             double scale = Math.Min(box.Width / icon.Width, box.Height / icon.Height);
             var at = new Point(box.X + (box.Width - icon.Width * scale) / 2, box.Y + (box.Height - icon.Height * scale) / 2);
-            using (context.PushTransform(Matrix.CreateTranslation(at.X, at.Y) * Matrix.CreateScale(scale, scale)))
+            using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(at.X, at.Y)))
             {
                 if (split > 0)
                 {
@@ -1362,8 +1369,10 @@ namespace CapriDesktop
             context.DrawGeometry(new SolidColorBrush(fill), null, MainframeTheme.CutBottomRight(chip, Home ? 7 : 6));
             context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(chip, Home ? 7 : 6, 1));
             // The Pt diamond, Windows' exact ring and dot paths, scaled to 12 px at the chip's left.
+            // Scale the 24-unit geometry first, then translate: Avalonia's row-vector matrices apply
+            // left-to-right, so translation-then-scale would scale the translation too.
             double size = Home ? 12 : 11, x = chip.X + 8, centre = chip.Y + chip.Height / 2;
-            using (context.PushTransform(Matrix.CreateTranslation(x, centre - size / 2) * Matrix.CreateScale(size / 24, size / 24)))
+            using (context.PushTransform(Matrix.CreateScale(size / 24, size / 24) * Matrix.CreateTranslation(x, centre - size / 2)))
             {
                 context.DrawGeometry(new SolidColorBrush(text), null, ptRing);
                 context.DrawGeometry(new SolidColorBrush(text), null, ptDot);
@@ -1606,7 +1615,7 @@ namespace CapriDesktop
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            if (Face != null) { MainframeTheme.GlassTyper.Draw(context, text, Face, Ink, new Rect(0, 0, Bounds.Width, Bounds.Height), Align, Lines); return; }
+            if (Face != null) { MainframeTheme.GlassTyper.Draw(context, text, Face, Ink, new Rect(0, 0, Bounds.Width, Bounds.Height), Align, Lines, Ellipsis); return; }
             MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, Font ?? MainframeTheme.Label, Track, Weight ?? (Bold ? FontWeight.Bold : FontWeight.SemiBold), Align, Lines, Ellipsis, !KeepCase);
         }
     }

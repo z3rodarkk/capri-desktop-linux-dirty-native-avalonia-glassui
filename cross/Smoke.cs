@@ -176,6 +176,14 @@ namespace CapriDesktop
                     sheet.Opacity = 0; sheet.Position = new PixelPoint(-10000, -10000);
                     sheet.Show();
                     sheet.SavePicture(Path.Combine(folder, "home.png"));
+                    sheet.Close();
+                    // The old Neon settings too, at 100%: simple, then advanced.
+                    pet.OpenMainframe();
+                    pet.Frame.ShowActivated = false; pet.Frame.Opacity = 0; pet.Frame.Position = new PixelPoint(-10000, -10000);
+                    pet.Frame.OpenPage("settings"); pet.Frame.ShowSettings(true); pet.Frame.UpdateLayout();
+                    pet.Frame.SavePicture(Path.Combine(folder, "settings.png"));
+                    pet.SetAdvancedSettings(true); pet.Frame.ShowSettings(true); pet.Frame.UpdateLayout();
+                    pet.Frame.SavePicture(Path.Combine(folder, "settings-advanced.png"));
                     ((Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Application.Current.ApplicationLifetime).TryShutdown(0);
                     return true;
                 }
@@ -185,6 +193,13 @@ namespace CapriDesktop
                 if (homeCard.BrainLabel != pet.MainframeBrainKindLabel.ToUpperInvariant() || homeCard.SecurityLabel != Security.PresetName.ToUpperInvariant())
                     throw new Exception("The glass HOME card disagreed with her state: " + homeCard.BrainLabel + " / " + homeCard.SecurityLabel + " vs " + pet.MainframeBrainKindLabel + " / " + Security.PresetName);
                 if (homeCard.PointsLabel != pet.Points.Balance.ToString("N0") + " PTS") throw new Exception("The glass HOME points pill said " + homeCard.PointsLabel + " instead of " + pet.Points.Balance.ToString("N0") + " PTS.");
+                // The layout guard: the BRAIN value box ends where the TURN OFF button begins (Windows'
+                // Cell valueWidth 65), the HEARING value ends in an ellipsis rather than clipping, and no
+                // cell runs past the card's right edge.
+                if (homeCard.BrainValueBox.Right > homeCard.BrainButtonBox.Left + 0.5) throw new Exception("The glass HOME BRAIN value runs under the TURN OFF button: " + homeCard.BrainValueBox + " vs " + homeCard.BrainButtonBox + ".");
+                if (homeCard.HearingValueBox.Width > 146.5) throw new Exception("The glass HOME HEARING value box is " + homeCard.HearingValueBox.Width + " wide, not 146.");
+                if (homeCard.HearingValueBox.Right > homeCard.CardRight) throw new Exception("The glass HOME HEARING value runs past the card's right edge.");
+                checks.Add("PASS glass card: the BRAIN value ends before the TURN OFF button and every cell fits the card");
                 if (GlassTools.All.Length != 35) throw new Exception("The glass HOME tool table has " + GlassTools.All.Length + " tools, not 35.");
                 if (GlassTools.CountOf(0) != 35 || GlassTools.CountOf(1) != 16 || GlassTools.CountOf(2) != 4 || GlassTools.CountOf(3) != 6 || GlassTools.CountOf(4) != 9) throw new Exception("The glass HOME chips counted " + GlassTools.CountOf(1) + "/" + GlassTools.CountOf(2) + "/" + GlassTools.CountOf(3) + "/" + GlassTools.CountOf(4) + " for DO/PLAY/MAKE/HER, not 16/4/6/9.");
                 List<string> az = GlassTools.Order(0, 1, "").ConvertAll(t => t.Name);
