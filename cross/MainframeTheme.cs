@@ -157,14 +157,14 @@ namespace CapriDesktop
             for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
             return true;
         }
-        private static int CountLit(RenderTargetBitmap shot, PixelRect part)
+        private static int CountLit(RenderTargetBitmap shot, PixelRect part, byte atLeast = 0)
         {
             int lit = 0;
             byte[] bytes = new byte[part.Width * part.Height * 4];
             var pin = System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned);
             try { shot.CopyPixels(part, pin.AddrOfPinnedObject(), bytes.Length, part.Width * 4); }
             finally { pin.Free(); }
-            for (int i = 0; i < part.Width * part.Height; i++) if (bytes[i * 4 + 3] > 0) lit++;
+            for (int i = 0; i < part.Width * part.Height; i++) if (bytes[i * 4 + 3] > atLeast) lit++;
             return lit;
         }
         internal static IBrush GlassTint(string hex, float alpha)
@@ -339,6 +339,29 @@ namespace CapriDesktop
                     pressed = 0;
                 }
                 checks.Add("PASS glass buttons: K, KSmall, Ob, ObSmall, Link, Cta and CtaSmall all render, carry a key cap and route clicks");
+                var pill = new GlassPill { Text = "85 PTS", Width = 100, Height = 25 };
+                var meter = new GlassMeter { Her = 20, Rest = 50, Width = 36, Height = 4 };
+                pill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); pill.Arrange(new Rect(0, 0, 100, 25));
+                meter.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); meter.Arrange(new Rect(0, 0, 36, 4));
+                var pillPlain = new RenderTargetBitmap(new PixelSize(100, 25), new Vector(96, 96));
+                pillPlain.Render(pill);
+                pill.Lit = true;
+                var pillLit = new RenderTargetBitmap(new PixelSize(100, 25), new Vector(96, 96));
+                pillLit.Render(pill);
+                if (ShotSame(pillPlain, pillLit)) throw new Exception("A lit points pill did not change its pixels.");
+                pillPlain.Dispose(); pillLit.Dispose();
+                var meterShot = new RenderTargetBitmap(new PixelSize(36, 4), new Vector(96, 96));
+                meterShot.Render(meter);
+                int meterLit = CountLit(meterShot, new PixelRect(0, 0, 36, 4), 200);
+                meterShot.Dispose();
+                var emptyMeter = new GlassMeter { Width = 36, Height = 4 };
+                emptyMeter.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); emptyMeter.Arrange(new Rect(0, 0, 36, 4));
+                var emptyShot = new RenderTargetBitmap(new PixelSize(36, 4), new Vector(96, 96));
+                emptyShot.Render(emptyMeter);
+                int emptyLit = CountLit(emptyShot, new PixelRect(0, 0, 36, 4), 200);
+                emptyShot.Dispose();
+                if (meterLit <= emptyLit) throw new Exception("A two-tone meter did not fill: " + meterLit + " vs " + emptyLit + " lit pixels.");
+                checks.Add("PASS glass pill and meter: the points pill lights when MAX is ready and the two-tone meter fills her share cyan and the rest red");
             }
             finally { UseLook(kept); }
         }
@@ -990,6 +1013,52 @@ namespace CapriDesktop
             double textW = MainframeTheme.TextWidth(Text, size, MainframeTheme.Label, track);
             MainframeTheme.TrackedText(context, Text, new Rect(box.X + (box.Width - textW) / 2, box.Y, textW + 4, box.Height), new SolidColorBrush(ink), size, MainframeTheme.Label, track, FontWeight.Bold, TextAlignment.Left);
             if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
+        }
+    }
+
+    internal sealed class GlassPill : Control
+    {
+        internal string Text = "0 PTS";
+        internal bool Lit;
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color fill = Lit ? MainframeTheme.GlassA("#5EF0F6", .12) : MainframeTheme.GlassA("#160A0E", .6);
+            Color rim = Lit ? MainframeTheme.GlassA("#5EF0F6", .8) : MainframeTheme.GlassA("#FF5F58", .4);
+            Color ink = Lit ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#F58078", .8);
+            if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rim = MainframeTheme.MapGlass(rim, look); ink = MainframeTheme.MapGlass(ink, look); }
+            var shape = MainframeTheme.CutBottomRight(box, box.Height / 2);
+            context.DrawGeometry(new SolidColorBrush(fill), null, shape);
+            context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(box, box.Height / 2, 1));
+            double diamond = 6, size = 12.5;
+            double textW = MainframeTheme.TextWidth(Text, size, MainframeTheme.GlassMono, 0);
+            double diamondX = box.X + (box.Width - (diamond + 7 + textW)) / 2;
+            var gem = MainframeTheme.Poly(diamondX + diamond / 2, box.Y + box.Height / 2 - diamond / 2, diamondX + diamond, box.Y + box.Height / 2, diamondX + diamond / 2, box.Y + box.Height / 2 + diamond / 2, diamondX, box.Y + box.Height / 2);
+            context.DrawGeometry(new SolidColorBrush(ink), null, gem);
+            context.DrawText(MainframeTheme.Words(Text, size, false, new SolidColorBrush(ink), MainframeTheme.GlassMono, FontWeight.Normal), new Point(diamondX + diamond + 7, (box.Height - size * 1.3) / 2));
+        }
+    }
+
+    internal sealed class GlassMeter : Control
+    {
+        internal double Her, Rest;
+        internal Color Colour = MainframeTheme.GlassRedAsColor();
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color track = MainframeTheme.GlassA("#FFFFFF", .1), cyan = MainframeTheme.GlassCyanAsColor(), rest = MainframeTheme.GlassRedAsColor();
+            if (look > 0) { track = MainframeTheme.MapGlass(track, look); cyan = MainframeTheme.MapGlass(cyan, look); rest = MainframeTheme.MapGlass(rest, look); }
+            context.DrawRectangle(new SolidColorBrush(track), null, box);
+            double a = Math.Max(0, Math.Min(1, Her / 100)), b = Math.Max(0, Math.Min(1 - a, Rest / 100));
+            double hw = Her > 0 ? Math.Max(2, box.Width * a) : 0;
+            hw = Math.Min(box.Width, hw);
+            double rw = Math.Min(box.Width - hw, box.Width * b);
+            if (hw > 0) context.DrawRectangle(new SolidColorBrush(cyan), null, new Rect(box.X, box.Y, hw, box.Height));
+            if (rw > 0) context.DrawRectangle(new SolidColorBrush(Colour.A == 0 ? rest : Colour), null, new Rect(box.X + hw, box.Y, rw, box.Height));
         }
     }
 
