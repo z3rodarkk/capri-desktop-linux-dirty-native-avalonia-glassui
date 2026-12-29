@@ -101,6 +101,7 @@ namespace CapriDesktop
             VoiceFx.Glitch = Math.Max(0, Math.Min(100, Saved.Glitch));
             VoiceFx.Layers = LayersOf(Saved);
             MainframeTheme.UseLook(Saved.MainframeColours);
+            MainframeTheme.UseMotion((GlassMotionMode)MainframeTheme.ClampMotion(Saved.MainframeMotion));
             MainframeTheme.Repaint(mainframe);
             // Resizing moves her about her middle, so she only does it when the shard's size is new.
             if (body != null && Math.Abs(BodySize - Saved.Size) > 0.5) Resize(Saved.Size);

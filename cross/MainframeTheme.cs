@@ -68,6 +68,12 @@ namespace CapriDesktop
         internal static int ClampLook(int look) { return look < 0 || look >= Looks.Length ? 0 : look; }
         internal static bool Mono { get { return shade != 0; } }
         internal static string[] LookColours(int look) { return Looks[ClampLook(look)]; }
+        internal static int ClampMotion(int mode) { return mode >= (int)GlassMotionMode.Auto && mode <= (int)GlassMotionMode.Off ? mode : (int)GlassMotionMode.Auto; }
+        private static GlassMotionMode motion = GlassMotionMode.Auto;
+        internal static GlassMotionMode Motion { get { return motion; } }
+        internal static bool MotionOff { get { return motion == GlassMotionMode.Off; } }
+        internal static bool Silent;
+        internal static void UseMotion(GlassMotionMode mode) { motion = (GlassMotionMode)ClampMotion((int)mode); GlassTween.Wake(); }
         // Fluent menu items and submenu presenters use DynamicResources instead of
         // inheriting ContextMenu.Foreground. Keep those resources inside this menu
         // and reuse the mutable look brushes so a live palette change stays readable.
@@ -1059,18 +1065,26 @@ namespace CapriDesktop
         internal static readonly GlassCurve Linear = new GlassCurve(0, 0, 1, 1);
     }
 
+    internal enum GlassMotionMode { Auto, Full, Light, Off }
+    internal enum GlassKind { Look, Move }
+
     internal sealed class GlassTween
     {
         private sealed class Track
         {
             internal double From, To, Start, End = double.NegativeInfinity;
             internal GlassCurve Curve;
+            internal GlassKind Kind;
         }
         private readonly Dictionary<string, Track> tracks = new Dictionary<string, Track>(StringComparer.Ordinal);
         private static readonly DispatcherTimer clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+        private static readonly List<GlassTween> all = new List<GlassTween>();
         private readonly Action changed;
         private bool reduced;
-        internal GlassTween(Action changed) { this.changed = changed; clock.Tick += (_, _) => Sweep(); }
+        internal GlassTween(Action changed) { this.changed = changed; clock.Tick += (_, _) => Sweep(); all.Add(this); }
+        private static bool Snap(GlassKind kind) { return MainframeTheme.MotionOff || (MainframeTheme.Motion == GlassMotionMode.Light && kind == GlassKind.Move); }
+        private static double Span(GlassKind kind, double ms) { return MainframeTheme.Motion == GlassMotionMode.Light && kind == GlassKind.Look ? Math.Min(ms, 120) : ms; }
+        internal static void Wake() { foreach (GlassTween tween in all.ToArray()) if (tween.changed != null) tween.changed(); }
         internal bool Reduced
         {
             get { return reduced; }
@@ -1084,28 +1098,40 @@ namespace CapriDesktop
                 if (changed != null) changed();
             }
         }
-        internal double Value(string key, double target, double ms, GlassCurve curve, double now)
+        internal double Value(string key, double target, double ms, GlassCurve curve, double now) { return Value(key, target, ms, curve, now, GlassKind.Look); }
+        internal double Play(string key, double ms, GlassCurve curve, double now, GlassKind kind = GlassKind.Look)
         {
             Track track;
-            if (!tracks.TryGetValue(key, out track)) { tracks[key] = track = new Track { From = target, To = target, Curve = curve }; return target; }
+            tracks.TryGetValue(key, out track);
+            if (track == null) tracks[key] = track = new Track { Curve = curve, Kind = kind };
+            if (reduced || Snap(kind) || ms <= 0) { track.From = track.To = 1; track.End = double.NegativeInfinity; return 1; }
+            track.From = 0; track.To = 1; track.Curve = curve; track.Kind = kind;
+            track.Start = now; track.End = now + Span(kind, ms);
+            Keep();
+            return 0;
+        }
+        internal double Value(string key, double target, double ms, GlassCurve curve, double now, GlassKind kind)
+        {
+            Track track;
+            if (!tracks.TryGetValue(key, out track)) { tracks[key] = track = new Track { From = target, To = target, Curve = curve, Kind = kind }; return target; }
             bool running = now < track.End;
             if (!running && track.To == target) return target;
-            if (reduced || ms <= 0)
+            if (reduced || Snap(kind) || ms <= 0)
             {
                 track.From = track.To = target;
                 track.End = double.NegativeInfinity;
                 return target;
             }
-            double shown = running ? track.From + (track.To - track.From) * track.Curve.At((now - track.Start) / (track.End - track.Start)) : track.To;
-            if (track.To == target && running) { Keep(); return shown; }
+            if (track.To == target && running) { Keep(); return track.From + (track.To - track.From) * track.Curve.At((now - track.Start) / (track.End - track.Start)); }
             if (track.To == target) { track.From = target; return target; }
-            track.From = shown;
+            track.From = running ? track.From + (track.To - track.From) * track.Curve.At((now - track.Start) / (track.End - track.Start)) : track.To;
             track.To = target;
             track.Curve = curve;
+            track.Kind = kind;
             track.Start = now;
-            track.End = now + ms;
+            track.End = now + Span(kind, ms);
             Keep();
-            return shown;
+            return track.From;
         }
         private void Keep()
         {
@@ -1193,9 +1219,10 @@ namespace CapriDesktop
         internal int Count = -1;
         internal bool Picked;
         internal int? Hue;
-        private readonly GlassTween tween = new GlassTween(null);
+        private readonly GlassTween tween;
         public GlassChip()
         {
+            tween = new GlassTween(InvalidateVisual);
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
@@ -1246,7 +1273,7 @@ namespace CapriDesktop
         internal string Icon;
         internal int Tone;
         internal bool Back;
-        private readonly GlassTween tween = new GlassTween(null);
+        private readonly GlassTween tween;
         internal string Text { get { return Content as string ?? ""; } set { if (Text == value) return; Content = value; InvalidateVisual(); } }
         internal void Press() { OnClick(); }
         private static void DrawBackTri(DrawingContext context, Rect box, IBrush ink)
@@ -1263,12 +1290,13 @@ namespace CapriDesktop
         }
         internal GlassButton()
         {
+            tween = new GlassTween(InvalidateVisual);
             FontFamily = MainframeTheme.Label; FontSize = 11; MinWidth = MinHeight = 0; Padding = new Thickness(0); Cursor = new Cursor(StandardCursorType.Hand);
             Template = new FuncControlTemplate<Button>((owner, scope) => new Panel { Background = Brushes.Transparent });
             Focusable = true;
             PropertyChanged += (_, _) => InvalidateVisual();
         }
-        protected override void OnClick() { Program.Guard(() => base.OnClick()); }
+        protected override void OnClick() { Program.Guard(() => { if (!MainframeTheme.Silent) Sfx.Play(Cue.Click); base.OnClick(); }); }
         public override void Render(DrawingContext context)
         {
             double now = Environment.TickCount;
@@ -1441,9 +1469,10 @@ namespace CapriDesktop
     {
         internal string Icon, Text;
         internal bool On;
-        private readonly GlassTween tween = new GlassTween(null);
+        private readonly GlassTween tween;
         public GlassTab()
         {
+            tween = new GlassTween(InvalidateVisual);
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };

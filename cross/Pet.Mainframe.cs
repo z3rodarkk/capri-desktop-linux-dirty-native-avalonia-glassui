@@ -331,6 +331,14 @@ namespace CapriDesktop
             MainframeTheme.UseLook(Saved.MainframeColours);
             MainframeTheme.Repaint(mainframe);
         }
+        internal GlassMotionMode MainframeMotion { get { return (GlassMotionMode)MainframeTheme.ClampMotion(Saved.MainframeMotion); } }
+        internal void SetMainframeMotion(int mode)
+        {
+            if (Saved.MainframeMotion == MainframeTheme.ClampMotion(mode)) return;
+            Saved.MainframeMotion = MainframeTheme.ClampMotion(mode);
+            Save();
+            MainframeTheme.UseMotion((GlassMotionMode)Saved.MainframeMotion);
+        }
         internal void SetAdvancedSettings(bool on) { Saved.AdvancedSettings = on; Save(); }
         internal void SetReplyLength(int index) { SetReplies(index <= 0 ? Brain.Wordiness : index == 1 ? 0 : 3); }
         internal void SetThinking(int level) { if (Brain.SetThinking(level)) { Saved.ThinkingPicks = Brain.Picks; Save(); } }
@@ -543,6 +551,8 @@ namespace CapriDesktop
             Saved.MainframeSize = FrameSize(Saved.MainframeSize);
             Saved.MainframeColours = MainframeTheme.ClampLook(Saved.MainframeColours);
             MainframeTheme.UseLook(Saved.MainframeColours);
+            Saved.MainframeMotion = MainframeTheme.ClampMotion(Saved.MainframeMotion);
+            MainframeTheme.UseMotion((GlassMotionMode)Saved.MainframeMotion);
             Saved.MemorySize = Brain.MemorySize;
             Saved.ReplyLength = Brain.ReplyLength;
             if (!Saved.BrainTier.HasValue) Saved.BrainTier = Brain.Remote == null ? 0 : Cloud.MediumKind(Brain.Remote.Kind) ? 1 : 2;

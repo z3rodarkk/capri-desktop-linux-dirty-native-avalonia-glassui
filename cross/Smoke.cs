@@ -5244,6 +5244,31 @@ namespace CapriDesktop
                 else foreach (Color colour in themed) if (colour.R != colour.G || colour.G != colour.B) throw new Exception(MainframeTheme.LookNames[look] + " left colour in her bubble, Type box or TYPE | TALK pill.");
             }
             checks.Add("PASS Mainframe colours: Night City, Black, White and Grey change her Mainframe, her bubble, her Type box and her TYPE | TALK pill straight away and are saved, and those keep their colours on Night City");
+            int motionWas = pet.Saved.MainframeMotion;
+            foreach (int mode in new[] { 1, 2, 3, 0 })
+            {
+                pet.SetMainframeMotion(mode);
+                if (pet.Saved.MainframeMotion != mode || (int)MainframeTheme.Motion != mode || Pet.Newest(pet.Saved).MainframeMotion != mode) throw new Exception("Mainframe motion did not save mode " + mode + ".");
+            }
+            pet.SetMainframeMotion(9);
+            if (pet.Saved.MainframeMotion != 0) throw new Exception("An unsupported Mainframe motion did not become Auto.");
+            var motionKept = Pet.Kept(new Settings(), Pet.Newest(new Settings { MainframeMotion = 2 }));
+            if (motionKept.MainframeMotion != 2) throw new Exception("Mainframe motion did not survive the older settings copy.");
+            MainframeTheme.UseMotion(GlassMotionMode.Off);
+            var offTween = new GlassTween(null);
+            double snapped = offTween.Value("deal", 1, 270, GlassEase.Out, Environment.TickCount);
+            if (snapped != 1 || offTween.Moving) throw new Exception("Motion Off did not snap a tween to its end state: " + snapped + ".");
+            MainframeTheme.UseMotion(GlassMotionMode.Light);
+            var lightTween = new GlassTween(null);
+            lightTween.Value("move", 0, 270, GlassEase.Out, Environment.TickCount, GlassKind.Move);
+            double moveSnap = lightTween.Value("move", 1, 270, GlassEase.Out, Environment.TickCount + 1, GlassKind.Move);
+            double lookStart = lightTween.Play("look", 200, GlassEase.Linear, Environment.TickCount, GlassKind.Look);
+            double lookMid = lightTween.Value("look", 1, 200, GlassEase.Linear, Environment.TickCount + 60, GlassKind.Look);
+            if (lookStart != 0) throw new Exception("Light motion did not start a look fade from zero: " + lookStart + ".");
+            if (moveSnap != 1 || Math.Abs(lookMid - .5) > .05) throw new Exception("Light motion did not snap moves and fade looks: " + moveSnap + " / " + lookMid + ".");
+            MainframeTheme.UseMotion(GlassMotionMode.Full);
+            pet.SetMainframeMotion(motionWas);
+            checks.Add("PASS glass motion setting: Full, Light, Off and Auto save, survive the older settings copy, Off snaps every tween to its end state and Light snaps moves while looks still fade");
             if (Pet.FrameSize(-1) != 0 || Pet.FrameSize(110) != 0 || Pet.FrameSize(200) != 200) throw new Exception("Unsupported Mainframe sizes did not become Auto.");
             pet.SetMainframeSize(0); if (frame.Zoom != 1) throw new Exception("Auto scaled the Mainframe twice.");
             var recovered = Pet.Kept(new Settings(), Pet.Newest(new Settings { MainframeSize = 150, AdvancedSettings = true, MemorySize = 16384, ReplyLength = 3, BrainTier = 2, PaidModel = "paid-test", VoiceProvider = Speakers.Local, NoHuskVerbosity = true, ThinkingPicks = new[] { new ThinkingPick { Source = "openai|gpt-6-astra", Level = ThinkingLevels.High, Extra = "{}" } } }));

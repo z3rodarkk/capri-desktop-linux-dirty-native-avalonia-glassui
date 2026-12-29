@@ -106,6 +106,7 @@ namespace CapriDesktop
         [DataMember] internal string ServerModel;
         [DataMember] internal int MainframeSize;
         [DataMember] internal int MainframeColours;
+        [DataMember] internal int MainframeMotion;
         [DataMember] internal bool AdvancedSettings;
         [DataMember] internal int MemorySize;
         [DataMember] internal int ReplyLength;
@@ -1016,7 +1017,7 @@ namespace CapriDesktop
             VoiceFx.Robot = Math.Max(0, Math.Min(100, Saved.Robot));
             VoiceFx.Glitch = Math.Max(0, Math.Min(100, Saved.Glitch));
             VoiceFx.Layers = LayersOf(Saved);
-            if (Program.Smoke == null) Sfx.Out = Limbs.Sound;
+            if (Program.Smoke == null) { Sfx.Out = Limbs.Sound; MainframeTheme.Silent = false; }
             if (Program.Smoke == null)
             {
                 string chat = Path.Combine(folder, "chat.json");
@@ -7902,6 +7903,7 @@ namespace CapriDesktop
             [DataMember] internal string ServerModel;
             [DataMember] internal int MainframeSize;
             [DataMember] internal int MainframeColours;
+            [DataMember] internal int MainframeMotion;
             [DataMember] internal bool AdvancedSettings;
             [DataMember] internal int MemorySize;
             [DataMember] internal int ReplyLength;
@@ -8025,6 +8027,7 @@ namespace CapriDesktop
             saved.ServerModel = newer.ServerModel;
             saved.MainframeSize = FrameSize(newer.MainframeSize);
             saved.MainframeColours = MainframeTheme.ClampLook(newer.MainframeColours);
+            saved.MainframeMotion = MainframeTheme.ClampMotion(newer.MainframeMotion);
             saved.AdvancedSettings = newer.AdvancedSettings;
             saved.MemorySize = newer.MemorySize;
             saved.ReplyLength = newer.ReplyLength;
@@ -8057,7 +8060,7 @@ namespace CapriDesktop
             return new NewSettings { PlanKind = saved.PlanKind, ClaudePlanModel = saved.ClaudePlanModel, NetOff = saved.NetOff, NetSeen = saved.NetSeen, Offline = saved.Offline, PointsOff = saved.PointsOff, CrashReports = saved.CrashReports,
                 MaxUntil = saved.MaxUntil, MaxKind = saved.MaxKind, MaxCode = saved.MaxCode, MaxBrain = saved.MaxBrain,
                 NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
-                MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
+                MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, MainframeMotion = saved.MainframeMotion, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
                 CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, LiteChecklist = saved.LiteChecklist, PngOnly = saved.PngOnly, LiteBefore = saved.LiteBefore?.Copy(), RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention, OmarchyBridge = saved.OmarchyBridge };
         }
 
