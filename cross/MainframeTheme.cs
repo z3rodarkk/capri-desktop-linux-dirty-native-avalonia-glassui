@@ -200,6 +200,36 @@ namespace CapriDesktop
                     context.DrawLine(pen, new Point(x, box.Bottom), new Point(x + box.Height, box.Top));
             }
         }
+        // The hue glow behind a tile's or bed's icon, like Windows' GlassIcons.Glow: a soft ellipse of the
+        // hue's mid colour, .44W x .5H anchored at (.28W, .14H), fading out. ponytail: Avalonia's
+        // DrawingContext has no blur, so a radial fade stands in for Windows' sigma-16 blur.
+        internal static void GlassGlow(DrawingContext context, Rect box, int hue, double opacity)
+        {
+            if (box.Width <= 0 || box.Height <= 0 || opacity <= 0) return;
+            Color mid = HueColour(hue);
+            if (shade > 0) mid = MapGlass(mid, shade);
+            byte alpha = (byte)Math.Round(Math.Min(1, Math.Max(0, opacity)) * 255);
+            var blob = new Rect(box.X + box.Width * .28, box.Y + box.Height * .14, box.Width * .44, box.Height * .5);
+            // Windows' blur is sigma 16 in absolute px, so the fade must reach ~16px past the ellipse.
+            // ponytail: Avalonia has no blur on DrawingContext; a radial fade over the grown blob stands in.
+            blob = new Rect(blob.X - 16, blob.Y - 16, blob.Width + 32, blob.Height + 32);
+            var fade = new RadialGradientBrush
+            {
+                Center = new RelativePoint(.5, .5, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative),
+                RadiusX = new RelativeScalar(.5, RelativeUnit.Relative), RadiusY = new RelativeScalar(.5, RelativeUnit.Relative),
+                // A blurred ellipse keeps its core alpha and falls off past the edge; the ellipse edge sits
+                // at ~.35 of the grown blob. Stops: flat core, then a gaussian-ish fall to zero.
+                GradientStops =
+                {
+                    new GradientStop { Color = Color.FromArgb(alpha, mid.R, mid.G, mid.B), Offset = 0 },
+                    new GradientStop { Color = Color.FromArgb(alpha, mid.R, mid.G, mid.B), Offset = .35 },
+                    new GradientStop { Color = Color.FromArgb((byte)(alpha * .45), mid.R, mid.G, mid.B), Offset = .6 },
+                    new GradientStop { Color = Color.FromArgb(0, mid.R, mid.G, mid.B), Offset = 1 }
+                }
+            };
+            context.DrawRectangle(fade, null, new Rect(blob.X, blob.Y, blob.Width, blob.Height));
+        }
+
         internal static void GlassChecks(List<string> checks)
         {
             int kept = shade;
@@ -543,9 +573,10 @@ namespace CapriDesktop
             while (text.Length > 0 && TextWidth(text + "…", size, family, track, weight) > width) text = text.Substring(0, text.Length - 1);
             return text + "…";
         }
-        internal static void TrackedText(DrawingContext context, string text, Rect box, IBrush ink, double size, FontFamily family, double track, FontWeight weight = FontWeight.Bold, TextAlignment align = TextAlignment.Left, int lines = 1, bool ellipsis = false)
+        internal static void TrackedText(DrawingContext context, string text, Rect box, IBrush ink, double size, FontFamily family, double track, FontWeight weight = FontWeight.Bold, TextAlignment align = TextAlignment.Left, int lines = 1, bool ellipsis = false, bool upper = true)
         {
-            text = (Lingo.Of(text) ?? "").ToUpperInvariant();
+            text = Lingo.Of(text) ?? "";
+            if (upper) text = text.ToUpperInvariant();
             if (box.Width <= 0 || box.Height <= 0 || text.Length == 0) return;
             if (track <= 0)
             {
@@ -790,18 +821,38 @@ namespace CapriDesktop
         private static readonly Dictionary<string, GlassIcon> byName = new Dictionary<string, GlassIcon>(StringComparer.Ordinal);
         static GlassIcons() { foreach (GlassIcon icon in icons) byName[icon.Name] = icon; }
         internal static bool Has(string name) { return byName.ContainsKey(name); }
-        internal static void Draw(DrawingContext context, string name, Rect box, IBrush ink)
+        internal static void Draw(DrawingContext context, string name, Rect box, IBrush ink, double split = 0)
         {
             GlassIcon icon;
             if (!byName.TryGetValue(name ?? "", out icon) || box.Width <= 0 || box.Height <= 0) return;
             double scale = Math.Min(box.Width / icon.Width, box.Height / icon.Height);
             var at = new Point(box.X + (box.Width - icon.Width * scale) / 2, box.Y + (box.Height - icon.Height * scale) / 2);
             using (context.PushTransform(Matrix.CreateTranslation(at.X, at.Y) * Matrix.CreateScale(scale, scale)))
-                foreach (GlassIconPart part in icon.Parts)
+            {
+                if (split > 0)
                 {
-                    if (part.Opacity >= 1) context.DrawGeometry(ink, null, part.Shape);
-                    else using (context.PushOpacity(part.Opacity)) context.DrawGeometry(ink, null, part.Shape);
+                    // Windows' Rich fringe: the glyph echoed left in cyan and right in pink, like a CRT halo.
+                    using (context.PushTransform(Matrix.CreateTranslation(-split / scale, 0)))
+                        using (context.PushOpacity(.5)) FillParts(context, icon, new SolidColorBrush(Color.Parse("#5EF0F6")));
+                    using (context.PushTransform(Matrix.CreateTranslation(split / scale, 0)))
+                        using (context.PushOpacity(.45)) FillParts(context, icon, new SolidColorBrush(Color.Parse("#FF2E88")));
                 }
+                FillParts(context, icon, ink);
+                if (split > 0)
+                {
+                    // The shine: a white gloss over the top 40% of the glyph.
+                    var gloss = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative), GradientStops = { new GradientStop { Color = Color.FromArgb(140, 255, 255, 255), Offset = 0 }, new GradientStop { Color = Color.FromArgb(0, 255, 255, 255), Offset = .4 } } };
+                    using (context.PushOpacity(.55)) FillParts(context, icon, gloss);
+                }
+            }
+        }
+        private static void FillParts(DrawingContext context, GlassIcon icon, IBrush brush)
+        {
+            foreach (GlassIconPart part in icon.Parts)
+            {
+                if (part.Opacity >= 1) context.DrawGeometry(brush, null, part.Shape);
+                else using (context.PushOpacity(part.Opacity)) context.DrawGeometry(brush, null, part.Shape);
+            }
         }
     }
 
@@ -975,7 +1026,8 @@ namespace CapriDesktop
             context.DrawGeometry(fade, null, new RectangleGeometry(box));
             MainframeTheme.GlassStripes(context, new RectangleGeometry(box), box, stripeInk, 2, 7);
             context.DrawGeometry(null, new Pen(new SolidColorBrush(rimInk), 1), MainframeTheme.Poly(box.X, box.Y, box.Right, box.Y, box.Right, box.Bottom, box.X, box.Bottom));
-            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), new SolidColorBrush(MainframeTheme.HueColour(Hue)));
+            MainframeTheme.GlassGlow(context, box, Hue, .5 + .35 * hover);
+            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), new SolidColorBrush(MainframeTheme.HueColour(Hue)), .8);
             if (!string.IsNullOrEmpty(Tag)) MainframeTheme.TrackedText(context, Tag, new Rect(7, 7, box.Width - 14, 10), new SolidColorBrush(MainframeTheme.HueColour(Hue)), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
             if (!string.IsNullOrEmpty(Name)) MainframeTheme.TrackedText(context, Name, new Rect(4, box.Bottom - 30, box.Width - 8, 24), MainframeTheme.GlassInk, 10.5, MainframeTheme.Label, 10.5 * .08, FontWeight.Bold, TextAlignment.Center, 2);
             if (Picked) MainframeTheme.Brackets(context, new Rect(-5, -5, box.Width + 10, box.Height + 10), MainframeTheme.GlassCyan);
@@ -1399,11 +1451,14 @@ namespace CapriDesktop
         internal double Size = 11;
         internal double Track;
         internal bool Bold = true, Ellipsis;
+        internal FontWeight? Weight;
+        internal int Lines = 1;
+        internal bool KeepCase;
         internal TextAlignment Align;
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, Font ?? MainframeTheme.Label, Track, Bold ? FontWeight.Bold : FontWeight.SemiBold, Align, 1, Ellipsis);
+            MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, Font ?? MainframeTheme.Label, Track, Weight ?? (Bold ? FontWeight.Bold : FontWeight.SemiBold), Align, Lines, Ellipsis, !KeepCase);
         }
     }
 

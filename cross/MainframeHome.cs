@@ -385,7 +385,7 @@ namespace CapriDesktop
             Put(Page, stripIcon, 80, 799, 42, 42);
             nameCaption = Put(Page, new GlassCaption { Text = "HER COMPUTER", Size = 16, Track = 16 * .06, Ink = MainframeTheme.GlassRed }, 134, 792.4, 259, 21);
             typeCaption = Put(Page, new GlassCaption { Text = "TOOL · DO", Size = 11, Track = 11 * .18, Ink = new SolidColorBrush(MainframeTheme.HueColour(0)) }, 134, 799.4, 120, 11);
-            capCaption = Put(Page, new GlassCaption { Text = "Her own little PC. She looks things up there first.", Size = 12, Ink = MainframeTheme.GlassInk, Bold = false }, 134, 816.4, 259, 31.2);
+            capCaption = Put(Page, new GlassCaption { Text = "Her own little PC. She looks things up there first.", Size = 12, Ink = MainframeTheme.GlassInk, Font = MainframeTheme.GlassMono, Weight = FontWeight.Normal, Lines = 2, KeepCase = true }, 134, 816.4, 259, 31.2);
             openButton = Put(Page, new GlassButton { Style = GlassButtonStyle.CtaSmall, Text = "OPEN", KeyCap = "F", Lit = true }, 405, 803, 91, 34, "Open the picked tool");
             openButton.Click += delegate { OpenPicked(); };
             StripPick(pickedId);
@@ -754,8 +754,10 @@ namespace CapriDesktop
             if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rim = MainframeTheme.MapGlass(rim, look); }
             context.FillRectangle(new SolidColorBrush(fill), box);
             MainframeTheme.GlassStripes(context, new RectangleGeometry(box), box, MainframeTheme.GlassA("#FF5F58", .1), 1.5, 5);
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), box);
-            GlassIcons.Draw(context, Icon, new Rect((box.Width - 26) / 2, (box.Height - 26) / 2, 26, 26), new SolidColorBrush(MainframeTheme.HueColour(Hue)));
+            Color rimHue = MainframeTheme.HueColour(Hue); if (look > 0) rimHue = MainframeTheme.MapGlass(rimHue, look);
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(140, rimHue.R, rimHue.G, rimHue.B)), 1), box);
+            // Rich, like Windows' strip: the RGB-split fringe and shine are her halo here — no tile glow.
+            GlassIcons.Draw(context, Icon, new Rect((box.Width - 26) / 2, (box.Height - 26) / 2, 26, 26), new SolidColorBrush(MainframeTheme.HueColour(Hue)), .7);
         }
     }
 
