@@ -218,6 +218,20 @@ namespace CapriDesktop
                     if (litCount < 20) throw new Exception("The glass count badge drew only " + litCount + " pixels.");
                 }
                 checks.Add("PASS glass count: the tools count badge renders its digits");
+                // The tracked labels lay their glyphs out by advance, like Windows' GlassGpu.FormatFor: SORTING
+                // in its 11 px Rajdhani SemiBold with .18em tracking is 48 px of ink on Windows.
+                using (RenderTargetBitmap sortShot = new RenderTargetBitmap(new PixelSize(80, 16), new Vector(96, 96)))
+                {
+                    var sortCaption = new GlassCaption { Text = "SORTING", Face = MainframeTheme.GlassFonts.Sort, Ink = MainframeTheme.GlassCyan, Width = 80, Height = 16 };
+                    sortCaption.Measure(new Size(80, 16)); sortCaption.Arrange(new Rect(0, 0, 80, 16));
+                    using (var layer = sortShot.CreateDrawingContext()) sortCaption.Render(layer);
+                    int sortInk = MainframeTheme.CountLit(sortShot, new PixelRect(0, 0, 80, 16));
+                    sortShot.Dispose();
+                    double sortWidth = MainframeTheme.GlassTyper.Measure("SORTING", MainframeTheme.GlassFonts.Sort);
+                    if (sortWidth < 44 || sortWidth > 52) throw new Exception("The glass SORTING label measures " + sortWidth.ToString("0.0") + " px, not the Windows 48.");
+                    if (sortInk < 40) throw new Exception("The glass SORTING label drew only " + sortInk + " pixels.");
+                }
+                checks.Add("PASS glass label tracking: SORTING measures and draws at the Windows width");
                 // Her glass home, drawn for your eyes: the screenshot the eye test reads.
                 homeCard.Show();
                 homeCard.SavePicture(Path.Combine(folder, "home.png"));

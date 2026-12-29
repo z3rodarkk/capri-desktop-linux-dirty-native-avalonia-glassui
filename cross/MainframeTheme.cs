@@ -632,9 +632,20 @@ namespace CapriDesktop
             }
             return width;
         }
+        // Windows' ButtonFit for the footer's KSmall buttons: the shaped label width rounded up to a
+        // whole pixel, plus 18 of side padding; a DOT button (HOLOGRAM) adds 12 for its diamond.
+        internal static double FooterFit(string text, bool dot)
+        {
+            var font = new GlassFont(Label, 10, .12, 10, true);
+            return Math.Ceiling(GlassTyper.Measure(text, font)) + 18 + (dot ? 12 : 0);
+        }
         private static double Advance(Typeface face, double size, char letter)
         {
-            return new FormattedText(letter.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, White).Width;
+            GlyphTypeface glyphs;
+            try { glyphs = face.GlyphTypeface; } catch { glyphs = null; }
+            if (glyphs == null) return new FormattedText(letter.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, White).Width;
+            ShapedBuffer shaped = TextShaper.Current.ShapeText(letter.ToString(CultureInfo.InvariantCulture), new TextShaperOptions(glyphs, size, 0, CultureInfo.InvariantCulture, 0, 0, null));
+            return shaped.Length > 0 ? shaped[0].GlyphAdvance : 0;
         }
         // One Windows GlassFont: a face, a size, a letter spacing and a line height, like Windows'
         // GlassFont record. The baseline is pinned the Windows way, (Line - ascent - descent) / 2 + ascent,
@@ -677,7 +688,7 @@ namespace CapriDesktop
             internal static readonly GlassFont Sec = new GlassFont(Label, 11, .16, 11, true);
             internal static readonly GlassFont Title = new GlassFont(Label, 22, .08, 28, true);
             internal static readonly GlassFont Count = new GlassFont(Label, 15, 0, 19, true);
-            internal static readonly GlassFont Sort = new GlassFont(Label, 11, .18, 12.1, true);
+            internal static readonly GlassFont Sort = new GlassFont(Semi, 11, .18, 12.1, true);
             internal static readonly GlassFont Name = new GlassFont(Label, 16, .06, 21, true);
             internal static readonly GlassFont Type = new GlassFont(Label, 11, .18, 11, true);
             internal static readonly GlassFont Cap = new GlassFont(GlassMono, 12, 0, 15.6, false, FontWeight.Normal);
@@ -833,7 +844,7 @@ namespace CapriDesktop
                     if (wrapped.Count == lines) break;
                 }
                 for (int line = 0; line < wrapped.Count; line++)
-                    TrackedText(context, wrapped[line], new Rect(box.X, box.Y + line * size * 1.4, box.Width, box.Height - line * size * 1.4), ink, size, family, track, weight, align, 1, false);
+                    TrackedText(context, wrapped[line], new Rect(box.X, box.Y + line * size * 1.15, box.Width, box.Height - line * size * 1.15), ink, size, family, track, weight, align, 1, false);
                 return;
             }
             if (ellipsis && TextWidth(text, size, family, track, weight) > box.Width) text = FittedText(text, box.Width, size, family, track, weight);
