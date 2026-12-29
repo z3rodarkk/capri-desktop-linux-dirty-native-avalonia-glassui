@@ -323,6 +323,22 @@ namespace CapriDesktop
                 if (ShotSame(plainTile, pickedTile)) throw new Exception("A picked glass tile drew no brackets.");
                 plainTile.Dispose(); pickedTile.Dispose();
                 checks.Add("PASS glass widgets: cards, tiles and chips render, a picked tile draws its brackets");
+                int pressed = 0;
+                foreach (GlassButtonStyle style in new[] { GlassButtonStyle.K, GlassButtonStyle.KSmall, GlassButtonStyle.Ob, GlassButtonStyle.ObSmall, GlassButtonStyle.Link, GlassButtonStyle.Cta, GlassButtonStyle.CtaSmall })
+                {
+                    var key = new GlassButton { Style = style, Text = "OPEN", KeyCap = style == GlassButtonStyle.Cta ? "F" : null, Width = 80, Height = 26 };
+                    key.Click += (_, _) => pressed++;
+                    key.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); key.Arrange(new Rect(0, 0, 80, 26));
+                    var shot = new RenderTargetBitmap(new PixelSize(80, 26), new Vector(96, 96));
+                    shot.Render(key);
+                    int lit = CountLit(shot, new PixelRect(0, 0, 80, 26));
+                    shot.Dispose();
+                    if (lit < (style == GlassButtonStyle.Link ? 10 : 40)) throw new Exception("A glass button style drew too little: " + style + " at " + lit + " pixels.");
+                    key.Press();
+                    if (pressed != 1) throw new Exception("A glass button did not route its click: " + style);
+                    pressed = 0;
+                }
+                checks.Add("PASS glass buttons: K, KSmall, Ob, ObSmall, Link, Cta and CtaSmall all render, carry a key cap and route clicks");
             }
             finally { UseLook(kept); }
         }
@@ -904,6 +920,76 @@ namespace CapriDesktop
             MainframeTheme.TrackedText(context, Text, new Rect(x, box.Bottom - 17.5, lw + 6, 11), new SolidColorBrush(ink), 11, MainframeTheme.Label, 11 * .14);
             if (number != null) MainframeTheme.TrackedText(context, number, new Rect(x + lw + sp, box.Bottom - 17.5, nw + 6, 11), new SolidColorBrush(Color.FromArgb((byte)(ink.A * .75), ink.R, ink.G, ink.B)), 11, MainframeTheme.Label, 11 * .14);
             if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1, 1, box.Width - 2, box.Height - 2), 6, 1));
+        }
+    }
+
+    internal enum GlassButtonStyle { K, KSmall, Ob, ObSmall, Link, Cta, CtaSmall }
+
+    internal sealed class GlassButton : Button
+    {
+        internal GlassButtonStyle Style = GlassButtonStyle.K;
+        internal string KeyCap;
+        internal bool Lit;
+        private readonly GlassTween tween = new GlassTween(null);
+        internal string Text { get { return Content as string ?? ""; } set { if (Text == value) return; Content = value; InvalidateVisual(); } }
+        internal void Press() { OnClick(); }
+        internal GlassButton()
+        {
+            FontFamily = MainframeTheme.Label; FontSize = 11; MinWidth = MinHeight = 0; Padding = new Thickness(0); Cursor = new Cursor(StandardCursorType.Hand);
+            Template = new FuncControlTemplate<Button>((owner, scope) => new Panel { Background = Brushes.Transparent });
+            Focusable = true;
+            PropertyChanged += (_, _) => InvalidateVisual();
+        }
+        protected override void OnClick() { Program.Guard(() => base.OnClick()); }
+        public override void Render(DrawingContext context)
+        {
+            double now = Environment.TickCount;
+            var box = new Rect(0.5, 0.5, Math.Max(0, Bounds.Width - 1), Math.Max(0, Bounds.Height - 1));
+            if (box.Width <= 0 || box.Height <= 0) return;
+            bool hot = IsPointerOver, small = Style == GlassButtonStyle.KSmall || Style == GlassButtonStyle.ObSmall || Style == GlassButtonStyle.CtaSmall;
+            int look = MainframeTheme.GlassShade;
+            double size = small ? 10 : 11;
+            double track = size * .12;
+            double hover = tween.Value("hover", hot ? 1 : 0, 150, GlassEase.Out, now);
+            if (Style == GlassButtonStyle.Link)
+            {
+                IBrush linkInk = new SolidColorBrush(MainframeTheme.GlassA("#F58078", .55 + .45 * hover));
+                context.DrawText(MainframeTheme.Words(Text, 12, false, linkInk, MainframeTheme.GlassMono, FontWeight.Normal), new Point(0, (box.Height - 14) / 2));
+                if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), box, 0);
+                return;
+            }
+            if (Style == GlassButtonStyle.Cta || Style == GlassButtonStyle.CtaSmall)
+            {
+                Color ctaFill = MainframeTheme.GlassCyanAsColor(), ctaDeep = ((ISolidColorBrush)MainframeTheme.GlassDark).Color;
+                if (look > 0) { ctaFill = MainframeTheme.MapGlass(ctaFill, look); ctaDeep = MainframeTheme.MapGlass(ctaDeep, look); }
+                if (hot) ctaFill = MainframeTheme.GlassA("#5EF0F6", .75);
+                if (IsPressed) ctaFill = MainframeTheme.GlassA("#123E43", 1);
+                context.DrawGeometry(new SolidColorBrush(ctaFill), null, MainframeTheme.CutBottomRight(box, Math.Min(12, box.Height / 3)));
+                double capW = string.IsNullOrEmpty(KeyCap) ? 0 : MainframeTheme.TextWidth(KeyCap, size, MainframeTheme.Label, 0) + 10;
+                double ctaW = MainframeTheme.TextWidth(Text, size + 3, MainframeTheme.Label, (size + 3) * .16);
+                double startX = box.X + (box.Width - ctaW - capW - 6) / 2;
+                MainframeTheme.TrackedText(context, Text, new Rect(startX, 0, ctaW + 4, box.Height), new SolidColorBrush(ctaDeep), size + 3, MainframeTheme.Label, (size + 3) * .16, FontWeight.Bold, TextAlignment.Left);
+                if (capW > 0)
+                {
+                    var capBox = new Rect(startX + ctaW + 6, box.Y + (box.Height - 16) / 2, capW, 16);
+                    context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#1E0E14", .75)), null, MainframeTheme.CutBottomRight(capBox, 4));
+                    context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#FF5F58", .75)), null, MainframeTheme.RimBottomRight(capBox, 4, 1));
+                    MainframeTheme.TrackedText(context, KeyCap, new Rect(capBox.X, capBox.Y, capBox.Width, capBox.Height), MainframeTheme.GlassRed, size - 1, MainframeTheme.Label, (size - 1) * .06, FontWeight.Bold, TextAlignment.Center);
+                }
+                if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.White, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), Math.Min(12, box.Height / 3), 1));
+                return;
+            }
+            bool outline = Style == GlassButtonStyle.Ob || Style == GlassButtonStyle.ObSmall;
+            Color face = outline ? MainframeTheme.GlassA("#FF5F58", .14 * hover) : MainframeTheme.GlassA("#E84246", .18 * hover);
+            Color rim = MainframeTheme.GlassA("#E84246", .85), ink = hot ? MainframeTheme.GlassA("#FFB3AC", 1) : MainframeTheme.GlassA("#F58078", 1);
+            if (Lit) { rim = MainframeTheme.GlassCyanAsColor(); ink = MainframeTheme.GlassCyanAsColor(); }
+            if (look > 0) { face = MainframeTheme.MapGlass(face, look); rim = MainframeTheme.MapGlass(rim, look); ink = MainframeTheme.MapGlass(ink, look); }
+            double cut = small ? 6 : 8;
+            context.DrawGeometry(new SolidColorBrush(face), null, MainframeTheme.CutBottomRight(box, cut));
+            context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(box, cut, 1));
+            double textW = MainframeTheme.TextWidth(Text, size, MainframeTheme.Label, track);
+            MainframeTheme.TrackedText(context, Text, new Rect(box.X + (box.Width - textW) / 2, box.Y, textW + 4, box.Height), new SolidColorBrush(ink), size, MainframeTheme.Label, track, FontWeight.Bold, TextAlignment.Left);
+            if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
         }
     }
 
