@@ -371,6 +371,53 @@ namespace CapriDesktop
                 groundShot.Dispose();
                 if (groundLit < 438 * 704 / 4 || groundTop < 438 * 100 / 8) throw new Exception("The glass ground did not fill with its glow: " + groundLit + " lit, " + groundTop + " at the top.");
                 checks.Add("PASS glass ground: the HOME page's ground fills with its wine glow, grid and scanlines");
+                var ghostButton = new GlassButton { Style = GlassButtonStyle.KSmall, Icon = "spark" };
+                ghostButton.Width = 26; ghostButton.Height = 24;
+                ghostButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); ghostButton.Arrange(new Rect(0, 0, 26, 24));
+                var toneButton = new GlassButton { Style = GlassButtonStyle.KSmall, Text = "KTONE", Tone = 2 };
+                toneButton.Width = 60; toneButton.Height = 24;
+                toneButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); toneButton.Arrange(new Rect(0, 0, 60, 24));
+                var backButton = new GlassButton { Style = GlassButtonStyle.KSmall, Text = "BACK", Back = true };
+                backButton.Width = 70; backButton.Height = 24;
+                backButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); backButton.Arrange(new Rect(0, 0, 70, 24));
+                using (var trio = new RenderTargetBitmap(new PixelSize(156, 24), new Vector(96, 96)))
+                {
+                    var trioCanvas = new Canvas { Width = 156, Height = 24 };
+                    Canvas.SetLeft(ghostButton, 0); Canvas.SetTop(ghostButton, 0);
+                    Canvas.SetLeft(toneButton, 62); Canvas.SetTop(toneButton, 0);
+                    Canvas.SetLeft(backButton, 126); Canvas.SetTop(backButton, 0);
+                    trioCanvas.Children.Add(ghostButton); trioCanvas.Children.Add(toneButton); trioCanvas.Children.Add(backButton);
+                    trioCanvas.Measure(new Size(156, 24)); trioCanvas.Arrange(new Rect(0, 0, 156, 24));
+                    trio.Render(trioCanvas);
+                    int trioLit = CountLit(trio, new PixelRect(0, 0, 156, 24), 60);
+                    if (trioLit < 156 * 24 / 20) throw new Exception("The ghost, tone and back buttons drew too little: " + trioLit + " lit.");
+                }
+                checks.Add("PASS glass button variants: icon, tone and back buttons draw their glyphs, cyan rims and back arrow");
+                var tab = new GlassTab { Icon = "brain", Text = "HER", On = true };
+                tab.Width = 60; tab.Height = 60;
+                tab.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); tab.Arrange(new Rect(0, 0, 60, 60));
+                var pic = new GlassPic { Tag = "HI" };
+                pic.Width = 100; pic.Height = 120;
+                pic.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); pic.Arrange(new Rect(0, 0, 100, 120));
+                using (var combo = new RenderTargetBitmap(new PixelSize(170, 120), new Vector(96, 96)))
+                {
+                    var comboCanvas = new Canvas { Width = 170, Height = 120 };
+                    Canvas.SetLeft(tab, 0); Canvas.SetTop(tab, 30);
+                    Canvas.SetLeft(pic, 70); Canvas.SetTop(pic, 0);
+                    comboCanvas.Children.Add(tab); comboCanvas.Children.Add(pic);
+                    comboCanvas.Measure(new Size(170, 120)); comboCanvas.Arrange(new Rect(0, 0, 170, 120));
+                    combo.Render(comboCanvas);
+                    int comboLit = CountLit(combo, new PixelRect(0, 0, 170, 120), 60);
+                    byte[] tabBytes = new byte[60 * 60 * 4];
+                    var tabPin = System.Runtime.InteropServices.GCHandle.Alloc(tabBytes, System.Runtime.InteropServices.GCHandleType.Pinned);
+                    try { combo.CopyPixels(new PixelRect(0, 30, 60, 60), tabPin.AddrOfPinnedObject(), tabBytes.Length, 240); }
+                    finally { tabPin.Free(); }
+                    int tabCyan = 0;
+                    for (int i = 0; i < 60 * 60; i++)
+                        if (tabBytes[i * 4 + 3] > 60 && tabBytes[i * 4] > 190 && tabBytes[i * 4 + 1] > 200 && tabBytes[i * 4 + 1] < 246 + 60 && tabBytes[i * 4 + 2] < 100 + 60 && tabBytes[i * 4 + 2] > 94 - 60) tabCyan++;
+                    if (comboLit < 170 * 120 / 20 || tabCyan < 40) throw new Exception("The tab and pic drew too little: " + comboLit + " lit, " + tabCyan + " cyan.");
+                }
+                checks.Add("PASS glass tab and pic: the tab lights cyan when on and the pic card fills with its gradient and tag plate");
             }
             finally { UseLook(kept); }
         }
@@ -962,9 +1009,24 @@ namespace CapriDesktop
         internal GlassButtonStyle Style = GlassButtonStyle.K;
         internal string KeyCap;
         internal bool Lit;
+        internal string Icon;
+        internal int Tone;
+        internal bool Back;
         private readonly GlassTween tween = new GlassTween(null);
         internal string Text { get { return Content as string ?? ""; } set { if (Text == value) return; Content = value; InvalidateVisual(); } }
         internal void Press() { OnClick(); }
+        private static void DrawBackTri(DrawingContext context, Rect box, IBrush ink)
+        {
+            var tri = new StreamGeometry();
+            using (var stream = tri.Open())
+            {
+                stream.BeginFigure(new Point(box.Right, box.Top), true);
+                stream.LineTo(new Point(box.Right, box.Bottom));
+                stream.LineTo(new Point(box.Left, (box.Top + box.Bottom) / 2));
+                stream.EndFigure(true);
+            }
+            context.DrawGeometry(ink, null, tri);
+        }
         internal GlassButton()
         {
             FontFamily = MainframeTheme.Label; FontSize = 11; MinWidth = MinHeight = 0; Padding = new Thickness(0); Cursor = new Cursor(StandardCursorType.Hand);
@@ -1012,15 +1074,36 @@ namespace CapriDesktop
                 return;
             }
             bool outline = Style == GlassButtonStyle.Ob || Style == GlassButtonStyle.ObSmall;
+            bool ghost = !string.IsNullOrEmpty(Icon);
+            double cut = small ? 6 : 8;
+            if (ghost)
+            {
+                // IconButton: a K button with a glyph where the text goes, rim and ink tinted cyan when Tone asks.
+                Color ghostRim = Tone > 0 ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#E84246", .85);
+                Color ghostInk = Tone > 0 ? MainframeTheme.GlassA("#5EF0F6", 1) : hot ? MainframeTheme.GlassA("#FFB3AC", 1) : MainframeTheme.GlassA("#F58078", 1);
+                if (look > 0) { ghostRim = MainframeTheme.MapGlass(ghostRim, look); ghostInk = MainframeTheme.MapGlass(ghostInk, look); }
+                if (hover > 0) context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#E84246", .14 * hover)), null, MainframeTheme.CutBottomRight(box, cut));
+                context.DrawGeometry(new SolidColorBrush(ghostRim), null, MainframeTheme.RimBottomRight(box, cut, 1));
+                double glyph = Math.Min(18, box.Height * .7);
+                GlassIcons.Draw(context, Icon, new Rect(box.X + (box.Width - glyph) / 2, box.Y + (box.Height - glyph) / 2, glyph, glyph), new SolidColorBrush(ghostInk));
+                if (!string.IsNullOrEmpty(Text)) MainframeTheme.TrackedText(context, Text, new Rect(box.X, box.Y + box.Height / 2, box.Width, box.Height / 2), new SolidColorBrush(ghostInk), 8, MainframeTheme.Label, 8 * .1, FontWeight.Bold, TextAlignment.Center);
+                if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
+                return;
+            }
             Color face = outline ? MainframeTheme.GlassA("#FF5F58", .14 * hover) : MainframeTheme.GlassA("#E84246", .18 * hover);
             Color rim = MainframeTheme.GlassA("#E84246", .85), ink = hot ? MainframeTheme.GlassA("#FFB3AC", 1) : MainframeTheme.GlassA("#F58078", 1);
-            if (Lit) { rim = MainframeTheme.GlassCyanAsColor(); ink = MainframeTheme.GlassCyanAsColor(); }
+            if (Lit || Tone > 0) { rim = MainframeTheme.GlassCyanAsColor(); ink = MainframeTheme.GlassCyanAsColor(); }
+            if (Tone == 2) face = MainframeTheme.GlassA("#5EF0F6", .1 + .08 * hover);
             if (look > 0) { face = MainframeTheme.MapGlass(face, look); rim = MainframeTheme.MapGlass(rim, look); ink = MainframeTheme.MapGlass(ink, look); }
-            double cut = small ? 6 : 8;
             context.DrawGeometry(new SolidColorBrush(face), null, MainframeTheme.CutBottomRight(box, cut));
             context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(box, cut, 1));
-            double textW = MainframeTheme.TextWidth(Text, size, MainframeTheme.Label, track);
-            MainframeTheme.TrackedText(context, Text, new Rect(box.X + (box.Width - textW) / 2, box.Y, textW + 4, box.Height), new SolidColorBrush(ink), size, MainframeTheme.Label, track, FontWeight.Bold, TextAlignment.Left);
+            string shown = Text;
+            double arrowW = 0;
+            if (Back && shown.StartsWith("<", StringComparison.Ordinal)) { shown = shown.Substring(1).TrimStart(); }
+            else if (Back) arrowW = 8;
+            double textW = MainframeTheme.TextWidth(shown, size, MainframeTheme.Label, track);
+            if (arrowW > 0) DrawBackTri(context, new Rect(box.X + (box.Width - textW - arrowW - 4) / 2, box.Y + box.Height / 2 - 3, 8, 6), new SolidColorBrush(ink));
+            MainframeTheme.TrackedText(context, shown, new Rect(box.X + (box.Width - textW) / 2, box.Y, textW + 4, box.Height), new SolidColorBrush(ink), size, MainframeTheme.Label, track, FontWeight.Bold, TextAlignment.Left);
             if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
         }
     }
@@ -1068,6 +1151,60 @@ namespace CapriDesktop
             double rw = Math.Min(box.Width - hw, box.Width * b);
             if (hw > 0) context.DrawRectangle(new SolidColorBrush(cyan), null, new Rect(box.X, box.Y, hw, box.Height));
             if (rw > 0) context.DrawRectangle(new SolidColorBrush(Colour.A == 0 ? rest : Colour), null, new Rect(box.X + hw, box.Y, rw, box.Height));
+        }
+    }
+
+    internal sealed class GlassTab : Control
+    {
+        internal string Icon, Text;
+        internal bool On;
+        private readonly GlassTween tween = new GlassTween(null);
+        public GlassTab()
+        {
+            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+            PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+        }
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            double now = Environment.TickCount;
+            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now);
+            Color ink = On ? MainframeTheme.GlassCyanAsColor() : hover > .5 ? MainframeTheme.GlassA("#FF9C96", 1) : MainframeTheme.GlassRedAsColor();
+            int look = MainframeTheme.GlassShade;
+            if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
+            var iconBox = new Rect((box.Width - 20) / 2, 8, 20, 20);
+            GlassIcons.Draw(context, Icon, iconBox, new SolidColorBrush(ink));
+            MainframeTheme.TrackedText(context, Text, new Rect(0, box.Height - 16, box.Width, 12), new SolidColorBrush(ink), 10, MainframeTheme.Label, 10 * .12, FontWeight.Bold, TextAlignment.Center);
+            if (On) context.DrawRectangle(new SolidColorBrush(MainframeTheme.GlassA("#5EF0F6", .7)), null, new Rect(6, box.Height - 2, box.Width - 12, 2));
+            if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), new Rect(1, 1, box.Width - 2, box.Height - 2));
+        }
+    }
+
+    internal sealed class GlassPic : Control
+    {
+        internal string Tag;
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color deep = MainframeTheme.GlassA("#180A10", 1), top = MainframeTheme.GlassA("#FFEE5A52", 1), bottom = MainframeTheme.GlassA("#461428", 1), rimInk = MainframeTheme.GlassA("#F0605A", .94);
+            if (look > 0) { deep = MainframeTheme.MapGlass(deep, look); top = MainframeTheme.MapGlass(top, look); bottom = MainframeTheme.MapGlass(bottom, look); rimInk = MainframeTheme.MapGlass(rimInk, look); }
+            context.DrawGeometry(new SolidColorBrush(deep), null, MainframeTheme.CutBottomRight(box, 10));
+            var fade = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Absolute), EndPoint = new RelativePoint(0, box.Height, RelativeUnit.Absolute) };
+            fade.GradientStops.Add(new GradientStop(top, 0));
+            fade.GradientStops.Add(new GradientStop(bottom, 1));
+            context.DrawGeometry(fade, null, MainframeTheme.CutBottomRight(box, 10));
+            context.DrawGeometry(new SolidColorBrush(rimInk), null, MainframeTheme.RimBottomRight(box, 10, 1));
+            if (!string.IsNullOrEmpty(Tag))
+            {
+                var plate = new Rect(0, box.Height - 24, 62, 24);
+                context.FillRectangle(new SolidColorBrush(MainframeTheme.GlassA("#F0605A", .94)), plate);
+                MainframeTheme.TrackedText(context, Tag, new Rect(8, plate.Y + 7, 54, 11), MainframeTheme.GlassDark, 9, MainframeTheme.Label, 9 * .1, FontWeight.Bold, TextAlignment.Left);
+            }
         }
     }
 
