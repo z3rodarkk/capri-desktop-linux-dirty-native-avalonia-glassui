@@ -16,6 +16,8 @@ namespace CapriDesktop
     internal static class Program
     {
         internal static string Smoke;
+        // A silent glass render: she draws her HOME sheet into this folder as home.png and leaves, showing no window at all.
+        internal static string GlassShot;
         internal static bool ConnectChatGPT;
         internal static bool Companion;
         // Smoke checks turn this on to run Guard's catch path, which otherwise rethrows in smoke runs so a bug fails them.
@@ -40,6 +42,7 @@ namespace CapriDesktop
                 return AppBuilder.Configure<ShelfApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
             }
             if (args.Length >= 2 && args[0] == "--smoke") Smoke = Path.GetFullPath(args[1]);
+            if (args.Length >= 2 && args[0] == "--glass-shot") GlassShot = Smoke = Path.GetFullPath(args[1]);
             using LinuxProfile profile = OperatingSystem.IsLinux() && Smoke == null ? new LinuxProfile() : null;
             // Whatever ends her leaves a line in errors.txt. A bad click or timer is caught once her app is up (CapriApp).
             if (Smoke == null) AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs crash) { Crashed(crash.ExceptionObject as Exception); };
@@ -133,9 +136,13 @@ namespace CapriDesktop
                 tray.ToolTipText = "Capri";
                 tray.Menu = menu;
                 tray.Clicked += delegate { pet.OpenMainframe(); };
-                TrayIcons icons = new TrayIcons();
-                icons.Add(tray);
-                TrayIcon.SetIcons(this, icons);
+                if (Program.GlassShot != null) pet.Opacity = 0; // She still opens (her startup runs on Opened), but nothing shows.
+                else
+                {
+                    TrayIcons icons = new TrayIcons();
+                    icons.Add(tray);
+                    TrayIcon.SetIcons(this, icons);
+                }
                 pet.Show();
             }
             base.OnFrameworkInitializationCompleted();

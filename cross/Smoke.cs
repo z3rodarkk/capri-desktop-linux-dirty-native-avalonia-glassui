@@ -166,6 +166,19 @@ namespace CapriDesktop
                 FavouritesChecks();
                 X11Safety.Checks(checks);
                 MainframeTheme.GlassChecks(checks);
+                if (Program.GlassShot != null)
+                {
+                    // A silent render: the sheet is laid out and drawn to the png without ever being shown.
+                    GlassHomeSheet sheet = new GlassHomeSheet(pet);
+                    sheet.Sync();
+                    // She has to be shown for her visual tree to build; off-screen and transparent she never shows on the desk.
+                    sheet.ShowActivated = false; sheet.SystemDecorations = Avalonia.Controls.WindowDecorations.None;
+                    sheet.Opacity = 0; sheet.Position = new PixelPoint(-10000, -10000);
+                    sheet.Show();
+                    sheet.SavePicture(Path.Combine(folder, "home.png"));
+                    ((Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Application.Current.ApplicationLifetime).TryShutdown(0);
+                    return true;
+                }
                 GlassHomeSheet homeCard = new GlassHomeSheet(pet);
                 homeCard.Sync();
                 if (homeCard.Page.Height != 1002 || homeCard.Page.Width != 544) throw new Exception("The glass mainframe is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 544x1002.");
