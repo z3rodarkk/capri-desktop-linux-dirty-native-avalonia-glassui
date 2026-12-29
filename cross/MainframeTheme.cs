@@ -973,7 +973,7 @@ namespace CapriDesktop
             if (look > 0) { fadeTop = MainframeTheme.MapGlass(fadeTop, look); fadeBottom = MainframeTheme.MapGlass(fadeBottom, look); onTop = MainframeTheme.MapGlass(onTop, look); onBottom = MainframeTheme.MapGlass(onBottom, look); rimInk = MainframeTheme.MapGlass(rimInk, look); stripeInk = MainframeTheme.MapGlass(stripeInk, look); }
             var fade = Picked ? MainframeTheme.GlassFade(box, onTop, onBottom) : MainframeTheme.GlassFade(box, fadeTop, fadeBottom);
             context.DrawGeometry(fade, null, new RectangleGeometry(box));
-            MainframeTheme.GlassStripes(context, new RectangleGeometry(box), box, stripeInk, 1.5, 5);
+            MainframeTheme.GlassStripes(context, new RectangleGeometry(box), box, stripeInk, 2, 7);
             context.DrawGeometry(null, new Pen(new SolidColorBrush(rimInk), 1), MainframeTheme.Poly(box.X, box.Y, box.Right, box.Y, box.Right, box.Bottom, box.X, box.Bottom));
             GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), new SolidColorBrush(MainframeTheme.HueColour(Hue)));
             if (!string.IsNullOrEmpty(Tag)) MainframeTheme.TrackedText(context, Tag, new Rect(7, 7, box.Width - 14, 10), new SolidColorBrush(MainframeTheme.HueColour(Hue)), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
@@ -1107,6 +1107,7 @@ namespace CapriDesktop
             bool outline = Style == GlassButtonStyle.Ob || Style == GlassButtonStyle.ObSmall;
             bool ghost = !string.IsNullOrEmpty(Icon);
             double cut = small ? 6 : 8;
+            FontFamily face = outline ? MainframeTheme.Label : MainframeTheme.Title;
             if (ghost)
             {
                 // IconButton: a K button with a glyph where the text goes, rim and ink tinted cyan when Tone asks.
@@ -1120,57 +1121,58 @@ namespace CapriDesktop
                 if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
                 return;
             }
-            Color face = outline ? MainframeTheme.GlassA("#FF5F58", .14 * hover) : MainframeTheme.GlassA("#E84246", .18 * hover);
+            Color bed = outline ? MainframeTheme.GlassA("#FF5F58", .14 * hover) : MainframeTheme.GlassA("#E84246", .18 * hover);
             Color rim = MainframeTheme.GlassA("#E84246", .85), ink = hot ? MainframeTheme.GlassA("#FFB3AC", 1) : MainframeTheme.GlassA("#F58078", 1);
             if (Lit || Tone > 0) { rim = MainframeTheme.GlassCyanAsColor(); ink = MainframeTheme.GlassCyanAsColor(); }
-            if (Tone == 2) face = MainframeTheme.GlassA("#5EF0F6", .1 + .08 * hover);
-            if (look > 0) { face = MainframeTheme.MapGlass(face, look); rim = MainframeTheme.MapGlass(rim, look); ink = MainframeTheme.MapGlass(ink, look); }
-            context.DrawGeometry(new SolidColorBrush(face), null, MainframeTheme.CutBottomRight(box, cut));
+            if (Tone == 2) bed = MainframeTheme.GlassA("#5EF0F6", .1 + .08 * hover);
+            if (look > 0) { bed = MainframeTheme.MapGlass(bed, look); rim = MainframeTheme.MapGlass(rim, look); ink = MainframeTheme.MapGlass(ink, look); }
+            context.DrawGeometry(new SolidColorBrush(bed), null, MainframeTheme.CutBottomRight(box, cut));
             context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(box, cut, 1));
             string shown = Text;
             double arrowW = 0;
             if (Back && shown.StartsWith("<", StringComparison.Ordinal)) { shown = shown.Substring(1).TrimStart(); }
             else if (Back) arrowW = 8;
-            double textW = MainframeTheme.TextWidth(shown, size, MainframeTheme.Label, track);
+            double textW = MainframeTheme.TextWidth(shown, size, face, track);
             if (arrowW > 0) DrawBackTri(context, new Rect(box.X + (box.Width - textW - arrowW - 4) / 2, box.Y + box.Height / 2 - 3, 8, 6), new SolidColorBrush(ink));
-            MainframeTheme.TrackedText(context, shown, new Rect(box.X + (box.Width - textW) / 2, box.Y, textW + 4, box.Height), new SolidColorBrush(ink), size, MainframeTheme.Label, track, FontWeight.Bold, TextAlignment.Left);
+            MainframeTheme.TrackedText(context, shown, new Rect(box.X + (box.Width - textW) / 2, box.Y, textW + 4, box.Height), new SolidColorBrush(ink), size, face, track, FontWeight.Bold, TextAlignment.Left);
             if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
         }
     }
 
-    // The points pill, like Windows' GlassPoints.Pill(home:true): an auto-width chip on the right with
-    // the Pt diamond glyph, the balance, the PTS unit, and a cyan lit state when Max is ready or active.
+    // The points pill, like Windows' GlassPoints.Pill: an auto-width chip on the right with the Pt
+    // diamond glyph, the balance, the PTS unit, and a cyan lit state only when Max is ready or active;
+    // unlit she is red-orange on a dark red fill, like Windows' Mix of Ink and hot inks.
     internal sealed class GlassPill : Control
     {
         internal string Number = "0";
         // The home pill shows its PTS unit text; the frame-title pill hides it behind a right glow dot,
         // like Windows' Pill(home:false, dot:true).
-        internal bool Home = true, Dot;
+        internal bool Home = true, Dot, Lit, Active;
         private static readonly Geometry ptRing = Geometry.Parse("M12 1.5 22.5 12 12 22.5 1.5 12zm0 4.3L5.8 12l6.2 6.2 6.2-6.2z");
         private static readonly Geometry ptDot = Geometry.Parse("M12 8.6 15.4 12 12 15.4 8.6 12z");
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
             int look = MainframeTheme.GlassShade;
-            double numberW = MainframeTheme.TextWidth(Number, 16, MainframeTheme.Label, 16 * .06);
+            double numberW = MainframeTheme.TextWidth(Number, Home ? 16 : 13, MainframeTheme.Label, (Home ? 16 : 13) * .06);
             double unitW = Home ? MainframeTheme.TextWidth("PTS", 10, MainframeTheme.Label, 10 * .16) : 0;
-            double width = 8 + 12 + 6 + numberW + 6 + (Home ? unitW : 9) + 10;
+            double width = 8 + (Home ? 12 : 11) + 6 + numberW + 6 + (Home ? unitW : Dot ? 9 : 0) + 10;
             var chip = new Rect(Bounds.Width - width, 0, width, Bounds.Height);
-            Color text = MainframeTheme.GlassCyanAsColor();
-            Color rim = MainframeTheme.GlassCyanAsColor();
-            Color fill = MainframeTheme.GlassA("#5EF0F6", .08);
+            Color text = Lit || Home && Active ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#FF8A84", 1);
+            Color rim = Lit ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#FF5F58", Home ? .75 : .7);
+            Color fill = Lit ? MainframeTheme.GlassA("#5EF0F6", .08) : MainframeTheme.GlassA("#28080E", .6);
             if (look > 0) { text = MainframeTheme.MapGlass(text, look); rim = MainframeTheme.MapGlass(rim, look); fill = MainframeTheme.MapGlass(fill, look); }
-            context.DrawGeometry(new SolidColorBrush(fill), null, MainframeTheme.CutBottomRight(chip, 7));
-            context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(chip, 7, 1));
+            context.DrawGeometry(new SolidColorBrush(fill), null, MainframeTheme.CutBottomRight(chip, Home ? 7 : 6));
+            context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(chip, Home ? 7 : 6, 1));
             // The Pt diamond, Windows' exact ring and dot paths, scaled to 12 px at the chip's left.
-            double size = 12, x = chip.X + 8, centre = chip.Y + chip.Height / 2;
+            double size = Home ? 12 : 11, x = chip.X + 8, centre = chip.Y + chip.Height / 2;
             using (context.PushTransform(Matrix.CreateTranslation(x, centre - size / 2) * Matrix.CreateScale(size / 24, size / 24)))
             {
                 context.DrawGeometry(new SolidColorBrush(text), null, ptRing);
                 context.DrawGeometry(new SolidColorBrush(text), null, ptDot);
             }
             double nx = x + size + 6;
-            MainframeTheme.TrackedText(context, Number, new Rect(nx, chip.Y, numberW + 2, chip.Height), new SolidColorBrush(text), 16, MainframeTheme.Label, 16 * .06, FontWeight.Bold, TextAlignment.Left);
+            MainframeTheme.TrackedText(context, Number, new Rect(nx, chip.Y, numberW + 2, chip.Height), new SolidColorBrush(text), Home ? 16 : 13, MainframeTheme.Label, (Home ? 16 : 13) * .06, FontWeight.Bold, TextAlignment.Left);
             if (Home)
                 MainframeTheme.TrackedText(context, "PTS", new Rect(nx + numberW + 6, chip.Y, unitW + 2, chip.Height), new SolidColorBrush(text), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
             else if (Dot)
@@ -1238,7 +1240,7 @@ namespace CapriDesktop
             if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
             var iconBox = new Rect((box.Width - 20) / 2, 8, 20, 20);
             GlassIcons.Draw(context, Icon, iconBox, new SolidColorBrush(ink));
-            MainframeTheme.TrackedText(context, Text, new Rect(0, box.Height - 20, box.Width, 12), new SolidColorBrush(ink), 10, MainframeTheme.Label, 10 * .12, FontWeight.Bold, TextAlignment.Center);
+            MainframeTheme.TrackedText(context, Text, new Rect(0, box.Height - 20, box.Width, 12), new SolidColorBrush(ink), 12, MainframeTheme.Label, 12 * .16, FontWeight.Bold, TextAlignment.Center);
             if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), new Rect(1, 1, box.Width - 2, box.Height - 2));
         }
     }
@@ -1393,6 +1395,7 @@ namespace CapriDesktop
         private string text = "";
         internal string Text { get { return text; } set { value = value ?? ""; if (text == value) return; text = value; InvalidateVisual(); } }
         internal IBrush Ink = MainframeTheme.GlassRed;
+        internal FontFamily Font;
         internal double Size = 11;
         internal double Track;
         internal bool Bold = true, Ellipsis;
@@ -1400,7 +1403,7 @@ namespace CapriDesktop
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, MainframeTheme.Label, Track, Bold ? FontWeight.Bold : FontWeight.SemiBold, Align, 1, Ellipsis);
+            MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, Font ?? MainframeTheme.Label, Track, Bold ? FontWeight.Bold : FontWeight.SemiBold, Align, 1, Ellipsis);
         }
     }
 

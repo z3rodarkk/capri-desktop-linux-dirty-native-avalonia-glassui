@@ -148,12 +148,14 @@ namespace CapriDesktop
         private GlassCharge maxBar;
         private GlassCard card;
         private GlassDropdown sort;
+        private GlassButton pad;
         private readonly GlassChip[] chips = new GlassChip[5];
         private GlassGridHost gridHost;
         private GlassIconBed stripIcon;
         private readonly GlassCaption[] usingNumbers = new GlassCaption[3];
         private readonly GlassMeter[] usingMeters = new GlassMeter[3];
-        private int chipIndex, sortIndex, picked;
+        private int chipIndex, sortIndex;
+        private string pickedId = "computer";
         private string recent = "";
         private readonly DispatcherTimer sampleClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
         private readonly ResourceSampler sampler = new ResourceSampler();
@@ -171,9 +173,12 @@ namespace CapriDesktop
             UsingRow();
             ToolsRow();
             Strip();
+            Kofi();
             Footer();
             sampleClock.Tick += delegate { Program.Guard(Sample); };
-            Opened += delegate { Fit(Wide, Tall, 1); Sample(); sampleClock.Start(); };
+            // The first read is synchronous so the USING numbers are there the moment she shows.
+            Program.Guard(Sample);
+            Opened += delegate { Fit(Wide, Tall, 1); sampleClock.Start(); };
             Closed += delegate { closed = true; sampleClock.Stop(); };
             Fit(Wide, Tall, 1);
         }
@@ -185,23 +190,26 @@ namespace CapriDesktop
         {
             // The ground behind everything: full window, opaque.
             Put(Page, new GlassGround(), 0, 0, 544, 1002);
-            // The header: version, CAPRI, rule, MAINFRAME bar.
-            var version = Put(Page, new GlassCaption { Text = "CAPRI", Size = 12, Track = 12 * .12, Ink = MainframeTheme.GlassDim }, 12, 12, 200, 14);
-            AutomationProperties.SetName(version, "CAPRI");
-            var capri = Put(Page, new GlassCaption { Text = "CAPRI", Size = 46, Track = 46 * .05, Ink = MainframeTheme.GlassRed }, 12, 28, 300, 46);
+            // The header: version, CAPRI, rule, MAINFRAME bar. Windows' headInk is 240,90,94 and her big
+            // CAPRI ink 240,96,90; the version slot shows the build mark, not the word CAPRI.
+            var version = Put(Page, new GlassCaption { Text = typeof(Pet).Assembly.GetName().Version.ToString(3) + "V", Size = 12, Track = 12 * .12, Font = MainframeTheme.Title, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, 12, 12, 200, 14);
+            AutomationProperties.SetName(version, "Version");
+            var capri = Put(Page, new GlassCaption { Text = "CAPRI", Size = 46, Track = 46 * .05, Font = MainframeTheme.Title, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F0605A", 1)) }, 12, 28, 300, 46);
             AutomationProperties.SetName(capri, "CAPRI");
             Put(Page, new GlassRule(), 12, 80, 400, 2);
             Put(Page, new GlassRule(), 12, 94, 44, 12);
-            var bar = Put(Page, new GlassCaption { Text = "MAINFRAME", Size = 14, Track = 14 * .12, Ink = MainframeTheme.GlassRed }, 68, 92, 200, 16);
+            var bar = Put(Page, new GlassCaption { Text = "MAINFRAME", Size = 14, Track = 14 * .12, Font = MainframeTheme.Title, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, 68, 92, 200, 16);
             AutomationProperties.SetName(bar, "MAINFRAME bar");
             // The spine: chamfered left rail with its lines and version mark, at (12,130).
-            Put(Page, new GlassSpine(), 12, 130, 30, 860);
+            Put(Page, new GlassSpine { Version = typeof(Pet).Assembly.GetName().Version.ToString(3) + "V" }, 12, 130, 30, 860);
             // The panel: chamfered glass bed at (48,130), 484×860.
             Put(Page, new GlassPanel(), 48, 130, 484, 860);
-            // The title row inside the panel: HOME at (68,146) and – × at the right.
-            var title = Put(Page, new GlassCaption { Text = "HOME", Size = 26, Track = 26 * .05, Ink = MainframeTheme.GlassRed }, 68, 146, 250, 29);
+            // The grip ticks at the frame's bottom-right corner, like Windows' DrawGrip.
+            Put(Page, new GlassGrip(), 0, 0, 544, 1002);
+            // The title row inside the panel: HOME at panel+(20, 16+(34-29)/2 = 18.5) and - x at the right.
+            var title = Put(Page, new GlassCaption { Text = "HOME", Size = 26, Track = 26 * .05, Ink = MainframeTheme.GlassInk }, 68, 148.5, 250, 29);
             AutomationProperties.SetName(title, "HOME");
-            // The points pill beside the title, like Windows' DrawTitle (TitleBox 284,21 → panel).
+            // The points pill beside the title, like Windows' DrawTitle (TitleBox 284,21 → panel-local = 332,151).
             titlePill = new GlassPill { Number = "0", Home = false, Dot = true };
             Put(Page, titlePill, 332, 151, 100, 24);
             var min = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Icon = "minimize" }, 442, 148, 30, 30, "Minimize");
@@ -240,32 +248,34 @@ namespace CapriDesktop
             Put(Page, card, 68, 270, 438, 162.4);
             var pic = new GlassPic { Tag = "CAPRI" };
             Put(Page, pic, 78, 280, 100, 110);
-            character = Put(Page, new GlassCaption { Text = "CAPRI", Size = 16, Track = 16 * .06, Ink = MainframeTheme.GlassRed }, 192, 282, 160, 16);
+            character = Put(Page, new GlassCaption { Text = "CAPRI", Size = 14, Track = 14 * .12, Font = MainframeTheme.Title, Ink = MainframeTheme.GlassRed }, 192, 282, 160, 17.5);
             // The title badge, like Windows' [NETRUNNER]: a red-inset chip beside her name.
+            double nameW = MainframeTheme.TextWidth("CAPRI", 14, MainframeTheme.Title, 14 * .12);
             badge = new GlassCaption { Text = "NETRUNNER", Size = 10, Track = 10 * .16, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F58078", 1)) };
-            Put(Page, badge, 192 + 62, 281, 78, 18);
+            double badgeX = 192 + nameW + 8;
+            Put(Page, badge, badgeX, 281, 78, 18);
             var badgeFrame = new GlassBadgeFrame();
-            Put(Page, badgeFrame, 192 + 62, 281, 78, 18);
+            Put(Page, badgeFrame, badgeX, 281, 78, 18);
             points = new GlassPill();
-            Put(Page, points, 359, 279, 137, 25);
-            brain = Cell("BRAIN", "LOCAL", 192, 321);
-            brainSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "TURN OFF" }, 259, 322.5, 79, 24, "Turn off her brain");
+            Put(Page, points, 68 + 291, 279, 137, 25);
+            brain = Cell("BRAIN", "LOCAL", 192, 318);
+            brainSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "TURN OFF" }, 259, 319.5, 79, 24, "Turn off her brain");
             brainSwitch.Click += delegate { pet.SetNoAi(!pet.MainframeNoAi); Sync(); };
-            voice = Cell("VOICE", "OFF", 350, 321);
-            hearing = Cell("HEARING", "AUTO", 192, 352);
-            security = Cell("SECURITY", "TRUSTED", 350, 352);
+            voice = Cell("VOICE", "OFF", 350, 318);
+            hearing = Cell("HEARING", "AUTO", 192, 349);
+            security = Cell("SECURITY", "TRUSTED", 350, 349);
             // The cells' separators, like Windows' Cell(line:true): a 1px rule under BRAIN and VOICE.
-            Put(Page, new GlassRule(), 192, 350, 146, 1);
-            Put(Page, new GlassRule(), 350, 350, 146, 1);
-            var motion = Put(Page, new GlassCaption { Text = "Motion:", Size = 11, Ink = MainframeTheme.GlassDim, Bold = false }, 192, 381, 58, 15);
-            motionSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "FULL" }, 252, 377.4, 86, 24, "Motion");
-            var setOnce = Put(Page, new GlassCaption { Text = "Set once:", Size = 11, Ink = MainframeTheme.GlassDim, Bold = false }, 350, 381, 68, 15);
-            setup = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "SETUP ›" }, 68 + 428 - 90, 377.4, 90, 24, "Set up her brain");
+            Put(Page, new GlassRule(), 192, 347, 146, 1);
+            Put(Page, new GlassRule(), 350, 347, 146, 1);
+            var motion = Put(Page, new GlassCaption { Text = "Motion:", Size = 11, Ink = MainframeTheme.GlassDim, Bold = false }, 192, 378.5, 58, 15);
+            motionSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "FULL" }, 252, 374.9, 86, 24, "Motion");
+            var setOnce = Put(Page, new GlassCaption { Text = "Set once:", Size = 11, Ink = MainframeTheme.GlassDim, Bold = false }, 350, 378.5, 68, 15);
+            setup = Put(Page, new GlassButton { Style = pet.MainframeNoAi ? GlassButtonStyle.ObSmall : GlassButtonStyle.KSmall, Text = "SETUP ›" }, 68 + 428 - 90, 374.9, 90, 24, "Set up her brain");
             setup.Click += delegate { pet.Frame?.OpenPage("setup"); Close(); };
             // The MAX READY row, like Windows' NoteRow: a charge bar across the card with the note right-aligned.
             maxBar = new GlassCharge();
-            Put(Page, maxBar, 192, 311, 180, 3);
-            maxNote = Put(Page, new GlassCaption { Text = "", Size = 10.5, Track = 10.5 * .16, Ink = MainframeTheme.GlassDim, Bold = false, Align = TextAlignment.Right }, 388, 303, 108, 14);
+            Put(Page, maxBar, 192, 310.5, 296, 3);
+            maxNote = Put(Page, new GlassCaption { Text = "", Size = 10.5, Track = 10.5 * .16, Ink = MainframeTheme.GlassDim, Bold = false, Align = TextAlignment.Right }, 388, 305, 108, 14);
         }
 
         // A state cell on the ID card: a small tracked label over a mono value.
@@ -289,9 +299,10 @@ namespace CapriDesktop
             for (int i = 0; i < 3; i++)
             {
                 Put(Page, new GlassCaption { Text = names[i], Size = 9.5, Track = 9.5 * .2, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, slots[i], 410.4, 45, 11.4);
+                double labelW = MainframeTheme.TextWidth(names[i], 9.5, MainframeTheme.Label, 9.5 * .2);
                 usingMeters[i] = new GlassMeter();
-                Put(Page, usingMeters[i], slots[i] + 30, 414.1, 36, 4);
-                usingNumbers[i] = Put(Page, new GlassCaption { Text = "-", Size = 12.5, Ink = MainframeTheme.GlassInk, Bold = false }, slots[i] + 42, 409.9, 80, 12.5);
+                Put(Page, usingMeters[i], slots[i] + labelW + 6, 414.1, 36, 4);
+                usingNumbers[i] = Put(Page, new GlassCaption { Text = "-", Size = 12.5, Ink = MainframeTheme.GlassInk, Bold = false }, slots[i] + labelW + 48, 409.9, 80, 12.5);
                 AutomationProperties.SetName(usingNumbers[i], names[i] + " use");
             }
             // The whole row opens the Resources sheet, like Windows' home.using hit.
@@ -308,12 +319,14 @@ namespace CapriDesktop
         private void ToolsRow()
         {
             Put(Page, new GlassCaption { Text = "TOOLS", Size = 22, Track = 22 * .08, Ink = MainframeTheme.GlassRed }, 68, 443.4, 80, 28);
-            count = Put(Page, new GlassCaption { Text = "[35]", Size = 15, Ink = MainframeTheme.GlassCyan }, 138, 445.9, 66, 24);
-            Put(Page, new GlassCaption { Text = "SORTING", Size = 11, Track = 11 * .18, Ink = new SolidColorBrush(MainframeTheme.GlassA("#E8423F", 1)) }, 305, 451.3, 60, 12);
+            count = Put(Page, new GlassCaption { Text = "[35]", Size = 15, Ink = MainframeTheme.GlassCyan }, 68 + 73.6, 447.9, 40, 19);
+            pad = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "NEONI PAD ›", Tone = 1 }, 68 + 118, 444.4, 108, 26, "Neoni pad");
+            pad.Click += delegate { pet.Frame?.OpenPage("main"); Close(); };
+            Put(Page, new GlassCaption { Text = "SORTING", Size = 11, Track = 11 * .18, Ink = new SolidColorBrush(MainframeTheme.HueColour(0)) }, 68 + 237.1, 451.3, 60, 12.1);
             sort = new GlassDropdown();
             sort.Options(GlassTools.Sorts);
             sort.Pick(0);
-            Put(Page, sort, 366, 443.4, 140, 28);
+            Put(Page, sort, 68 + 298, 443.4, 140, 28);
             sort.Changed += delegate (int index) { sortIndex = index; Deal(); };
             string[] chipNames = { "ALL", "DO", "PLAY", "MAKE", "HER" };
             string[] chipIcons = { "apps", "computer", "games", "code", "gifs" };
@@ -346,8 +359,8 @@ namespace CapriDesktop
             int at = 0;
             foreach (GlassTool tool in GlassTools.Order(chipIndex, sortIndex, recent))
             {
-                var tile = new GlassTile { Icon = tool.Icon, Tag = GlassTools.Cats[tool.Cat], Name = tool.Name, Hue = tool.Cat, Picked = tool.Id == "computer" };
-                gridHost.Add(tile, (at % 4) * 109.5, (at / 4) * 102, 99.5, 92);
+                var tile = new GlassTile { Icon = tool.Icon, Tag = GlassTools.Cats[tool.Cat], Name = tool.Name, Hue = tool.Cat, Picked = tool.Id == pickedId };
+                gridHost.Add(tile, tool.Id, 6 + (at % 4) * 109.5, 6 + (at / 4) * 102, 99.5, 92);
                 string id = tool.Id;
                 tile.PointerPressed += delegate { Pick(id); };
                 at++;
@@ -357,7 +370,7 @@ namespace CapriDesktop
 
         private void Pick(string id)
         {
-            picked = Array.FindIndex(GlassTools.All, t => t.Id == id);
+            pickedId = id;
             gridHost.Pick(id);
             StripPick(id);
         }
@@ -375,6 +388,7 @@ namespace CapriDesktop
             capCaption = Put(Page, new GlassCaption { Text = "Her own little PC. She looks things up there first.", Size = 12, Ink = MainframeTheme.GlassInk, Bold = false }, 134, 816.4, 259, 31.2);
             openButton = Put(Page, new GlassButton { Style = GlassButtonStyle.CtaSmall, Text = "OPEN", KeyCap = "F", Lit = true }, 405, 803, 91, 34, "Open the picked tool");
             openButton.Click += delegate { OpenPicked(); };
+            StripPick(pickedId);
         }
 
         // Puts the picked tool on the strip, like Windows' Pick + Info.
@@ -386,6 +400,8 @@ namespace CapriDesktop
             stripIcon.Hue = tool.Cat;
             stripIcon.InvalidateVisual();
             nameCaption.Text = tool.Name;
+            double nameW = MainframeTheme.TextWidth(tool.Name, 16, MainframeTheme.Label, 16 * .06);
+            Canvas.SetLeft(typeCaption, 134 + nameW + 8);
             typeCaption.Text = "TOOL · " + GlassTools.Cats[tool.Cat];
             typeCaption.Ink = new SolidColorBrush(MainframeTheme.HueColour(tool.Cat));
             capCaption.Text = tool.Caption;
@@ -393,24 +409,34 @@ namespace CapriDesktop
 
         private void OpenPicked()
         {
-            GlassTool tool = picked >= 0 && picked < GlassTools.All.Length ? GlassTools.All[picked] : null;
+            GlassTool tool = Array.Find(GlassTools.All, t => t.Id == pickedId);
             if (tool == null) return;
             recent = GlassTools.Remember(recent, tool.Id);
             tool.Open(pet, this);
         }
 
+        // The kofi banner, like Windows' DrawKofi: a gold-tinted box with the heart badge, her support
+        // pitch and the KO-FI › CTA.
+        private void Kofi()
+        {
+            var box = new GlassKofi { Width = 438, Height = 44 };
+            Put(Page, box, 68, 862.6, 438, 44);
+            box.PointerPressed += delegate { if (Program.Smoke == null) Pet.Browse("https://ko-fi.com/lachysdev"); };
+            box.Cursor = new Cursor(StandardCursorType.Hand);
+        }
+
         // The footer, like Windows' DrawFooter: CAPRI row (HIDE/BRING HERE/RIDE CURSOR/HOLOGRAM) and links.
         private void Footer()
         {
-            Put(Page, new GlassRule(), 68, 884.6, 438, 1);
-            Put(Page, new GlassCaption { Text = "CAPRI", Size = 11, Track = 11 * .16, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, 68, 902.1, 50, 11);
+            Put(Page, new GlassRule(), 68, 914.6, 438, 1);
+            Put(Page, new GlassCaption { Text = "CAPRI", Size = 11, Track = 11 * .16, Font = MainframeTheme.Title, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, 68, 932.1, 50, 11);
             string[] labels = { pet.Away ? "SHOW" : "HIDE", "BRING HERE", "RIDE CURSOR", "HOLOGRAM" };
             double x = 123.8;
             for (int i = 0; i < 4; i++)
             {
                 int at = i;
                 double w = MainframeTheme.TextWidth(labels[i], 10, MainframeTheme.Label, 10 * .12) + 18;
-                var key = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = labels[i] }, x, 895.6, w, 24, labels[i]);
+                var key = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = labels[i] }, x, 925.6, w, 24, labels[i]);
                 key.Click += delegate
                 {
                     if (at == 0) pet.MainframeToggleHidden();
@@ -427,12 +453,12 @@ namespace CapriDesktop
             {
                 int at = i;
                 double w = links[i].Length * 6.485;
-                var link = Put(Page, new GlassButton { Style = GlassButtonStyle.Link, Text = links[i] }, lx, 929.6, w, 14.4, links[i]);
+                var link = Put(Page, new GlassButton { Style = GlassButtonStyle.Link, Text = links[i] }, lx, 959.6, w, 14.4, links[i]);
                 link.Click += delegate { linkActs[at](); };
                 lx += w + 16;
             }
             double qw = "Quit Capri".Length * 6.485;
-            var quit = Put(Page, new GlassButton { Style = GlassButtonStyle.Link, Text = "Quit Capri" }, 68 + 438 - qw, 929.6, qw, 14.4, "Quit Capri");
+            var quit = Put(Page, new GlassButton { Style = GlassButtonStyle.Link, Text = "Quit Capri" }, 68 + 438 - qw, 959.6, qw, 14.4, "Quit Capri");
             quit.Click += delegate { pet.Quit(); };
         }
 
@@ -492,27 +518,39 @@ namespace CapriDesktop
             character.Text = Brain.Nickname ?? "CAPRI";
             brain.Text = pet.MainframeBrainKindLabel.ToUpperInvariant();
             brainSwitch.Text = pet.MainframeNoAi ? "TURN ON" : "TURN OFF";
+            brainSwitch.Style = pet.MainframeNoAi ? GlassButtonStyle.ObSmall : GlassButtonStyle.KSmall;
             voice.Text = pet.MainframeVoiceMode == 0 ? "OFF" : pet.MainframeVoiceMode == 1 ? "RETAINED · LOCAL" : pet.MainframeVoiceMode == 2 ? "CUSTOM · LOCAL" : pet.MainframeVoiceMode == 3 ? "CLOUD" : "SYSTEM";
             hearing.Text = pet.HearingNow.Text.ToUpperInvariant();
             security.Text = Security.PresetName.ToUpperInvariant();
             PointsShop shop = pet.Points;
             string balance = shop == null ? "0" : shop.Balance.ToString("N0");
             points.Number = balance;
+            points.Lit = shop != null && (shop.MaxReady || shop.MaxActive);
             points.InvalidateVisual();
             titlePill.Number = balance;
+            titlePill.Lit = shop != null && (shop.MaxReady || shop.MaxActive);
             titlePill.InvalidateVisual();
-            // The title badge and the MAX READY note, like Windows' NoteText + NoteRow.
+            // The title badge and the MAX note, like Windows' NoteText + NoteRow.
             string title = shop == null ? null : shop.Title;
             badge.Text = string.IsNullOrEmpty(title) ? "NETRUNNER" : title.ToUpperInvariant();
             badge.InvalidateVisual();
             if (shop != null && shop.Enabled)
             {
                 int goal = PointsShop.PassPrices[0];
+                string note;
+                bool lit = shop.MaxActive;
+                if (shop.MaxActive) note = shop.PassPill;
+                else if (!PointsShop.FundedMax) note = shop.Balance < goal ? goal - shop.Balance + " TO MAX 1H" : "MAX OPENS SOON";
+                else if (shop.MaxReady) note = "MAX READY";
+                else note = shop.Balance < goal ? goal - shop.Balance + " TO MAX 1H" : "MAX BACK AT MIDNIGHT";
+                if (shop.MaxReady || shop.MaxActive) lit = true;
+                maxNote.Text = note;
+                maxNote.Ink = lit ? MainframeTheme.GlassCyan : MainframeTheme.GlassDim;
+                double noteW = MainframeTheme.TextWidth(note, 10.5, MainframeTheme.Label, 10.5 * .16);
+                maxBar.Width = Math.Max(20, 496 - noteW - 8 - 192);
                 maxBar.Progress = Math.Min(1, (double)shop.Balance / goal);
-                maxBar.Lit = shop.MaxReady || shop.MaxActive;
+                maxBar.Lit = lit;
                 maxBar.InvalidateVisual();
-                maxNote.Text = shop.MaxReady ? "MAX READY" : shop.Balance < goal ? (goal - shop.Balance) + " TO MAX 1H" : "MAX OPENS SOON";
-                maxNote.Ink = shop.MaxReady ? MainframeTheme.GlassCyan : MainframeTheme.GlassDim;
             }
             else { maxBar.Progress = 0; maxBar.InvalidateVisual(); maxNote.Text = ""; }
         }
@@ -584,12 +622,32 @@ namespace CapriDesktop
         }
     }
 
+    // The window's resize grip, like Windows' DrawGrip: three diagonal ticks at the bottom-right
+    // corner triangle, rule red dimmed to .7 — she stays decorative until window sizing lands.
+    internal sealed class GlassGrip : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color ink = MainframeTheme.GlassA("#E84246", .7);
+            if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
+            double w = Bounds.Width, h = Bounds.Height;
+            for (int i = 0; i < 3; i++)
+            {
+                double off = i * 8;
+                context.DrawGeometry(new SolidColorBrush(ink), null, MainframeTheme.Poly(w - 24 + off, h - 2, w - 2 + off, h - 24, w + 1 + off, h - 21, w - 21 + off, h + 1));
+            }
+        }
+    }
+
     // The tile grid's scroll region, like Windows' BeginScroll: a clipped viewport over the rows of
     // tiles, wheel- and drag-scrolled, with the red scrollbar at its right edge.
     internal sealed class GlassGridHost : Decorator
     {
         private readonly Canvas inner = new Canvas();
         private readonly List<GlassTile> tiles = new List<GlassTile>();
+        private readonly List<string> ids = new List<string>();
         private double offset, contentHeight, viewHeight;
         internal int Tiles { get { return tiles.Count; } }
 
@@ -612,23 +670,26 @@ namespace CapriDesktop
         internal void Clear()
         {
             tiles.Clear();
+            ids.Clear();
             inner.Children.Clear();
             offset = 0;
             inner.RenderTransform = new TranslateTransform(0, 0);
         }
 
-        internal void Add(GlassTile tile, double x, double y, double w, double h)
+        internal void Add(GlassTile tile, string id, double x, double y, double w, double h)
         {
             tile.Width = w; tile.Height = h;
             Canvas.SetLeft(tile, x); Canvas.SetTop(tile, y);
             inner.Children.Add(tile);
             tiles.Add(tile);
+            ids.Add(id);
             contentHeight = Math.Max(contentHeight, y + h);
         }
 
         internal void Pick(string id)
         {
-            for (int i = 0; i < tiles.Count; i++) tiles[i].Picked = GlassTools.All[Math.Min(i, GlassTools.All.Length - 1)].Id == id;
+            for (int i = 0; i < tiles.Count; i++) tiles[i].Picked = ids[i] == id;
+            InvalidateVisual();
         }
 
         protected override Size ArrangeOverride(Size finalSize)
@@ -701,12 +762,13 @@ namespace CapriDesktop
     // The spine: the chamfered left rail with its lines and version mark, like Windows' DrawSpine.
     internal sealed class GlassSpine : Control
     {
+        internal string Version = "";
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
             int look = MainframeTheme.GlassShade;
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
-            Color spineInk = MainframeTheme.GlassA("#EE5A52", 1), lineInk = MainframeTheme.GlassA("#280A0E", .55);
+            Color spineInk = MainframeTheme.GlassA("#EE5A52", 1), lineInk = MainframeTheme.GlassA("#280A0E", .09);
             if (look > 0) { spineInk = MainframeTheme.MapGlass(spineInk, look); lineInk = MainframeTheme.MapGlass(lineInk, look); }
             // Poly: (0,10) (10,0) (30,0) (30,860) (0,860) — the spine path from the Windows frame.
             var shape = MainframeTheme.Poly(0, 10, 10, 0, 30, 0, 30, box.Height, 0, box.Height);
@@ -714,7 +776,10 @@ namespace CapriDesktop
             using (context.PushClip(box))
             {
                 MainframeTheme.GlassStripes(context, shape, box, lineInk, 1, 3);
-                context.FillRectangle(new SolidColorBrush(lineInk), new Rect(9, box.Height / 2 - 7, 12, 2));
+                context.FillRectangle(new SolidColorBrush(MainframeTheme.GlassA("#3A1418", 1)), new Rect(9, 420, 12, 2));
+                // The rotated version mark at the spine's foot, like Windows' fSpine text.
+                using (context.PushTransform(Matrix.CreateTranslation(15, 844) * Matrix.CreateRotation(-Math.PI / 2)))
+                    MainframeTheme.TrackedText(context, Version, new Rect(0, -9, 100, 18), new SolidColorBrush(MainframeTheme.GlassA("#2A1015", 1)), 15, MainframeTheme.Title, 15 * .1, FontWeight.Bold, TextAlignment.Left);
             }
         }
     }
@@ -727,18 +792,23 @@ namespace CapriDesktop
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
             int look = MainframeTheme.GlassShade;
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
-            Color fill = MainframeTheme.GlassA("#341E24", .78), rimInk = MainframeTheme.GlassA("#E84246", .85);
+            Color fill = MainframeTheme.GlassA("#28161C", 248 / 255.0), rimInk = MainframeTheme.GlassA("#E84246", 1);
             if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rimInk = MainframeTheme.MapGlass(rimInk, look); }
             // Poly: (0,0) (462,0) (484,22) (484,336) (476,344) (476,840) (456,860) (0,860) — the panelPath.
             var shape = MainframeTheme.Poly(0, 0, 462, 0, 484, 22, 484, 336, 476, 344, 476, Math.Min(840, box.Height - 20), Math.Min(456, box.Width - 28), box.Height, 0, box.Height);
             context.DrawGeometry(new SolidColorBrush(fill), null, shape);
             using (context.PushClip(box))
             {
-                // The grid inside the panel: horizontal lines every 32px.
-                var gridPen = new Pen(new SolidColorBrush(MainframeTheme.GlassA("#FF5F58", 14 / 255.0)), 1);
+                // The grid inside the panel: lines every 32px both ways, plus 3px scanlines, like Windows.
+                var gridPen = new Pen(new SolidColorBrush(MainframeTheme.GlassA("#FF5F58", 8 / 255.0)), 1);
                 for (double y = 32; y < box.Height; y += 32) context.DrawLine(gridPen, new Point(0, y), new Point(box.Width, y));
+                for (double x = 32; x < box.Width; x += 32) context.DrawLine(gridPen, new Point(x, 0), new Point(x, box.Height));
+                var scanPen = new Pen(new SolidColorBrush(MainframeTheme.GlassA("#FFFFFF", 6 / 255.0)), 1);
+                for (double y = 3; y < box.Height; y += 3) context.DrawLine(scanPen, new Point(0, y), new Point(box.Width, y));
             }
-            context.DrawGeometry(new SolidColorBrush(rimInk), null, MainframeTheme.RimBottomRight(box, 1, 1));
+            // The rim: Windows' 1.5px outline stroke of the panel path inset .75.
+            var outline = MainframeTheme.Poly(.75, .75, 461.69, .75, 483.25, 22.31, 483.25, 335.69, 475.25, 343.69, 475.25, 839.69, 455.69, 859.25, .75, 859.25);
+            context.DrawGeometry(null, new Pen(new SolidColorBrush(rimInk), 1.5), outline);
         }
     }
 
@@ -768,6 +838,33 @@ namespace CapriDesktop
             context.DrawGeometry(MainframeTheme.GlassFade(box, top, bottom), null, MainframeTheme.CutTopLeft(box, 10));
             MainframeTheme.GlassStripes(context, MainframeTheme.CutTopLeft(box, 10), box, MainframeTheme.GlassA("#FF5F58", .1), 1.5, 5);
             context.DrawGeometry(new SolidColorBrush(rimInk), null, MainframeTheme.RimTopLeft(box, 10, 1));
+        }
+    }
+
+    // The kofi banner, like Windows' DrawKofi: a gold-tinted cut bed, a dark heart badge with the gold
+    // heart, her support pitch, and the gold KO-FI › CTA.
+    internal sealed class GlassKofi : Control
+    {
+        private static readonly Geometry heart = Geometry.Parse("M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z");
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            Color fill = MainframeTheme.GlassA("#F4D646", .094), rim = MainframeTheme.GlassA("#F4D646", .77), gold = MainframeTheme.GlassA("#F4D646", 1);
+            if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rim = MainframeTheme.MapGlass(rim, look); gold = MainframeTheme.MapGlass(gold, look); }
+            context.DrawGeometry(new SolidColorBrush(fill), null, MainframeTheme.CutBottomRight(box, 10));
+            context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(box, 10, 1));
+            var badge = new Rect(10, 9, 26, 26);
+            context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#F4D646", .157)), null, MainframeTheme.Poly(badge.X, badge.Y, badge.Right, badge.Y, badge.Right, badge.Bottom, badge.X, badge.Bottom));
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(MainframeTheme.GlassA("#F4D646", .55)), 1), badge);
+            using (context.PushTransform(Matrix.CreateTranslation(badge.X + 5.5, badge.Y + 5.5) * Matrix.CreateScale(15 / 24.0, 15 / 24.0)))
+                context.DrawGeometry(new SolidColorBrush(gold), null, heart);
+            MainframeTheme.TrackedText(context, "KEEP CAPRI & FREE MAX ONLINE", new Rect(46, 7.5, 283, 14.5), new SolidColorBrush(gold), 13, MainframeTheme.Label, 13 * .08, FontWeight.Bold, TextAlignment.Left);
+            MainframeTheme.TrackedText(context, "ko-fi.com/lachysdev · optional support", new Rect(46, 23.5, 283, 13), new SolidColorBrush(MainframeTheme.GlassA("#F4E08E", .84)), 10.5, MainframeTheme.GlassMono, 0, FontWeight.Normal, TextAlignment.Left);
+            var cta = new Rect(box.Width - 101, 7, 91, 30);
+            context.DrawGeometry(new SolidColorBrush(gold), null, MainframeTheme.CutBottomRight(cta, 8));
+            MainframeTheme.TrackedText(context, "KO-FI ›", new Rect(cta.X, cta.Y, cta.Width - 2, cta.Height), new SolidColorBrush(MainframeTheme.GlassA("#1A1006", 1)), 13.5, MainframeTheme.Label, 13.5 * .14, FontWeight.Bold, TextAlignment.Center);
         }
     }
 }
