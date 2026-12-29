@@ -264,8 +264,8 @@ namespace CapriDesktop
                     if (CountLit(shapes, new PixelRect(18, 62, 8, 8)) != 0) throw new Exception("A glass rim was solid in its middle.");
                 }
                 checks.Add("PASS glass shapes: cut corners, hollow rims, ellipses and brackets all render");
-                if (GlassIcons.Count != 36) throw new Exception("The glass icon set has " + GlassIcons.Count + " icons, not 36.");
-                string[] wanted = { "apps", "mods", "sliders", "computer", "scan", "weather", "hourglass", "games", "music", "clips", "code", "files", "maker", "brain", "gifs", "holo", "full", "camera", "room", "phone", "call", "skin", "spark", "face", "you", "wave", "moves", "keys", "shard", "trash", "eye", "habits", "speaker", "search", "quiet", "mic" };
+                if (GlassIcons.Count != 38) throw new Exception("The glass icon set has " + GlassIcons.Count + " icons, not 38.");
+                string[] wanted = { "apps", "mods", "sliders", "computer", "scan", "weather", "hourglass", "games", "music", "clips", "code", "files", "maker", "brain", "gifs", "holo", "full", "camera", "room", "phone", "call", "skin", "spark", "face", "you", "wave", "moves", "keys", "shard", "trash", "eye", "habits", "speaker", "search", "quiet", "mic", "minimize", "close" };
                 foreach (string name in wanted) if (!GlassIcons.Has(name)) throw new Exception("The glass icon set is missing " + name + ".");
                 foreach (string name in wanted)
                 {
@@ -275,7 +275,7 @@ namespace CapriDesktop
                     shot.Dispose();
                     if (lit < 20) throw new Exception("The glass icon " + name + " drew only " + lit + " pixels.");
                 }
-                checks.Add("PASS glass icons: all thirty-six board icons parse, look up by name and render into pixels");
+                checks.Add("PASS glass icons: all thirty-eight board icons parse, look up by name and render into pixels");
                 void Near(double value, double expected, string name)
                 {
                     if (Math.Abs(value - expected) > .0001) throw new Exception(name + " was " + value + ", expected " + expected + ".");
@@ -339,17 +339,15 @@ namespace CapriDesktop
                     pressed = 0;
                 }
                 checks.Add("PASS glass buttons: K, KSmall, Ob, ObSmall, Link, Cta and CtaSmall all render, carry a key cap and route clicks");
-                var pill = new GlassPill { Number = "85", Width = 100, Height = 25 };
+                var pill = new GlassPill { Number = "85", Width = 100, Height = 25, Dot = true, Home = false };
                 var meter = new GlassMeter { Her = 20, Rest = 50, Width = 36, Height = 4 };
                 pill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); pill.Arrange(new Rect(0, 0, 100, 25));
                 meter.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); meter.Arrange(new Rect(0, 0, 36, 4));
-                var pillPlain = new RenderTargetBitmap(new PixelSize(100, 25), new Vector(96, 96));
-                pillPlain.Render(pill);
-                pill.Lit = true;
-                var pillLit = new RenderTargetBitmap(new PixelSize(100, 25), new Vector(96, 96));
-                pillLit.Render(pill);
-                if (ShotSame(pillPlain, pillLit)) throw new Exception("A lit points pill did not change its pixels.");
-                pillPlain.Dispose(); pillLit.Dispose();
+                var pillShot = new RenderTargetBitmap(new PixelSize(100, 25), new Vector(96, 96));
+                pillShot.Render(pill);
+                int pillLit = CountLit(pillShot, new PixelRect(0, 0, 100, 25));
+                pillShot.Dispose();
+                if (pillLit < 40) throw new Exception("The points pill drew only " + pillLit + " pixels.");
                 var meterShot = new RenderTargetBitmap(new PixelSize(36, 4), new Vector(96, 96));
                 meterShot.Render(meter);
                 int meterLit = CountLit(meterShot, new PixelRect(0, 0, 36, 4), 200);
@@ -361,7 +359,7 @@ namespace CapriDesktop
                 int emptyLit = CountLit(emptyShot, new PixelRect(0, 0, 36, 4), 200);
                 emptyShot.Dispose();
                 if (meterLit <= emptyLit) throw new Exception("A two-tone meter did not fill: " + meterLit + " vs " + emptyLit + " lit pixels.");
-                checks.Add("PASS glass pill and meter: the points pill lights when MAX is ready and the two-tone meter fills her share cyan and the rest red");
+                checks.Add("PASS glass pill and meter: the points pill draws its cyan chip, diamond and glow dot and the two-tone meter fills her share cyan and the rest red");
                 var ground = new GlassGround { Width = 438, Height = 704 };
                 ground.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); ground.Arrange(new Rect(0, 0, 438, 704));
                 var groundShot = new RenderTargetBitmap(new PixelSize(438, 704), new Vector(96, 96));
@@ -786,6 +784,8 @@ namespace CapriDesktop
             new GlassIcon("search", 24, 24, new GlassIconPart("M10 2.5a7.5 7.5 0 0 1 6 12l5.6 5.6-1.8 1.8-5.6-5.6A7.5 7.5 0 1 1 10 2.5zM10 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z", true)),
             new GlassIcon("quiet", 24, 24, new GlassIconPart("M2.5 8.8h4.2l5.3-4.6v15.6l-5.3-4.6H2.5z"), new GlassIconPart("M15.4 10.1l1.1-1.1 1.9 1.9 1.9-1.9 1.1 1.1-1.9 1.9 1.9 1.9-1.1 1.1-1.9-1.9-1.9 1.9-1.1-1.1 1.9-1.9z")),
             new GlassIcon("mic", 24, 24, new GlassIconPart("M12 2.5a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0v-7a3 3 0 0 1 3-3z"), new GlassIconPart("M5 10.5h2.2a4.8 4.8 0 0 0 9.6 0H19a7 7 0 0 1-5.9 6.9v2.6h3.4v2.2h-9v-2.2h3.4v-2.6A7 7 0 0 1 5 10.5z")),
+            new GlassIcon("minimize", 12, 12, new GlassIconPart("M1 8.5h10v1.6H1z")),
+            new GlassIcon("close", 12, 12, new GlassIconPart("M1.6.4 6 4.8 10.4.4l1.2 1.2L7.2 6l4.4 4.4-1.2 1.2L6 7.2l-4.4 4.4-1.2-1.2L4.8 6 .4 1.6z")),
         };
         private static readonly Dictionary<string, GlassIcon> byName = new Dictionary<string, GlassIcon>(StringComparer.Ordinal);
         static GlassIcons() { foreach (GlassIcon icon in icons) byName[icon.Name] = icon; }
@@ -1114,8 +1114,7 @@ namespace CapriDesktop
                 Color ghostInk = Tone > 0 ? MainframeTheme.GlassA("#5EF0F6", 1) : hot ? MainframeTheme.GlassA("#FFB3AC", 1) : MainframeTheme.GlassA("#F58078", 1);
                 if (look > 0) { ghostRim = MainframeTheme.MapGlass(ghostRim, look); ghostInk = MainframeTheme.MapGlass(ghostInk, look); }
                 if (hover > 0) context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassA("#E84246", .14 * hover)), null, MainframeTheme.CutBottomRight(box, cut));
-                context.DrawGeometry(new SolidColorBrush(ghostRim), null, MainframeTheme.RimBottomRight(box, cut, 1));
-                double glyph = Math.Min(18, box.Height * .7);
+                double glyph = 12;
                 GlassIcons.Draw(context, Icon, new Rect(box.X + (box.Width - glyph) / 2, box.Y + (box.Height - glyph) / 2, glyph, glyph), new SolidColorBrush(ghostInk));
                 if (!string.IsNullOrEmpty(Text)) MainframeTheme.TrackedText(context, Text, new Rect(box.X, box.Y + box.Height / 2, box.Width, box.Height / 2), new SolidColorBrush(ghostInk), 8, MainframeTheme.Label, 8 * .1, FontWeight.Bold, TextAlignment.Center);
                 if (IsKeyboardFocusWithin) context.DrawGeometry(null, new Pen(MainframeTheme.GlassCyan, 2), MainframeTheme.RimBottomRight(new Rect(1.5, 1.5, box.Width - 2, box.Height - 2), cut, 1));
@@ -1144,47 +1143,54 @@ namespace CapriDesktop
     internal sealed class GlassPill : Control
     {
         internal string Number = "0";
-        internal bool Lit;
+        // The home pill shows its PTS unit text; the frame-title pill hides it behind a right glow dot,
+        // like Windows' Pill(home:false, dot:true).
+        internal bool Home = true, Dot;
+        private static readonly Geometry ptRing = Geometry.Parse("M12 1.5 22.5 12 12 22.5 1.5 12zm0 4.3L5.8 12l6.2 6.2 6.2-6.2z");
+        private static readonly Geometry ptDot = Geometry.Parse("M12 8.6 15.4 12 12 15.4 8.6 12z");
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
             int look = MainframeTheme.GlassShade;
             double numberW = MainframeTheme.TextWidth(Number, 16, MainframeTheme.Label, 16 * .06);
-            double unitW = MainframeTheme.TextWidth("PTS", 10, MainframeTheme.Label, 10 * .16);
-            double width = 8 + 12 + 6 + numberW + 6 + unitW + 10;
+            double unitW = Home ? MainframeTheme.TextWidth("PTS", 10, MainframeTheme.Label, 10 * .16) : 0;
+            double width = 8 + 12 + 6 + numberW + 6 + (Home ? unitW : 9) + 10;
             var chip = new Rect(Bounds.Width - width, 0, width, Bounds.Height);
-            Color text = Lit ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#F58078", .8);
-            Color rim = Lit ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#FF5F58", .75);
-            Color fill = Lit ? MainframeTheme.GlassA("#5EF0F6", .08) : MainframeTheme.GlassA("#28080E", .6);
+            Color text = MainframeTheme.GlassCyanAsColor();
+            Color rim = MainframeTheme.GlassCyanAsColor();
+            Color fill = MainframeTheme.GlassA("#5EF0F6", .08);
             if (look > 0) { text = MainframeTheme.MapGlass(text, look); rim = MainframeTheme.MapGlass(rim, look); fill = MainframeTheme.MapGlass(fill, look); }
             context.DrawGeometry(new SolidColorBrush(fill), null, MainframeTheme.CutBottomRight(chip, 7));
             context.DrawGeometry(new SolidColorBrush(rim), null, MainframeTheme.RimBottomRight(chip, 7, 1));
-            // The Pt diamond, at Windows' scale: ring plus centre dot.
+            // The Pt diamond, Windows' exact ring and dot paths, scaled to 12 px at the chip's left.
             double size = 12, x = chip.X + 8, centre = chip.Y + chip.Height / 2;
-            var ring = new StreamGeometry();
-            using (var stream = ring.Open())
+            using (context.PushTransform(Matrix.CreateTranslation(x, centre - size / 2) * Matrix.CreateScale(size / 24, size / 24)))
             {
-                stream.BeginFigure(new Point(x + size / 2, centre - size / 2), true);
-                stream.LineTo(new Point(x + size, centre));
-                stream.LineTo(new Point(x + size / 2, centre + size / 2));
-                stream.LineTo(new Point(x, centre));
-                stream.EndFigure(true);
+                context.DrawGeometry(new SolidColorBrush(text), null, ptRing);
+                context.DrawGeometry(new SolidColorBrush(text), null, ptDot);
             }
-            context.DrawGeometry(new SolidColorBrush(text), null, ring);
-            var dot = new StreamGeometry();
-            using (var stream = dot.Open())
-            {
-                double inner = size * .3;
-                stream.BeginFigure(new Point(x + size / 2, centre - inner / 2), true);
-                stream.LineTo(new Point(x + size / 2 + inner / 2, centre));
-                stream.LineTo(new Point(x + size / 2, centre + inner / 2));
-                stream.LineTo(new Point(x + size / 2 - inner / 2, centre));
-                stream.EndFigure(true);
-            }
-            context.DrawGeometry(new SolidColorBrush(text), null, dot);
             double nx = x + size + 6;
             MainframeTheme.TrackedText(context, Number, new Rect(nx, chip.Y, numberW + 2, chip.Height), new SolidColorBrush(text), 16, MainframeTheme.Label, 16 * .06, FontWeight.Bold, TextAlignment.Left);
-            MainframeTheme.TrackedText(context, "PTS", new Rect(nx + numberW + 6, chip.Y, unitW + 2, chip.Height), new SolidColorBrush(Lit ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#C9746F", 1)), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
+            if (Home)
+                MainframeTheme.TrackedText(context, "PTS", new Rect(nx + numberW + 6, chip.Y, unitW + 2, chip.Height), new SolidColorBrush(text), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
+            else if (Dot)
+            {
+                // The right glow dot: a soft cyan halo behind the crisp diamond, like Windows' blurred ellipse.
+                double cx = chip.Right - 9, cy = centre;
+                var halo = new StreamGeometry();
+                using (var stream = halo.Open())
+                {
+                    stream.BeginFigure(new Point(cx, cy - 3), true);
+                    stream.LineTo(new Point(cx + 3, cy));
+                    stream.LineTo(new Point(cx, cy + 3));
+                    stream.LineTo(new Point(cx - 3, cy));
+                    stream.EndFigure(true);
+                }
+                Color glow = MainframeTheme.GlassA("#5EF0F6", .35);
+                if (look > 0) glow = MainframeTheme.MapGlass(glow, look);
+                context.DrawGeometry(null, new Pen(new SolidColorBrush(glow), 7), halo);
+                context.DrawGeometry(new SolidColorBrush(text), null, halo);
+            }
         }
     }
 

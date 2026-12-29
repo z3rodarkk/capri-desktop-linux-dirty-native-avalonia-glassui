@@ -202,11 +202,11 @@ namespace CapriDesktop
             var title = Put(Page, new GlassCaption { Text = "HOME", Size = 26, Track = 26 * .05, Ink = MainframeTheme.GlassRed }, 68, 146, 250, 29);
             AutomationProperties.SetName(title, "HOME");
             // The points pill beside the title, like Windows' DrawTitle (TitleBox 284,21 → panel).
-            titlePill = new GlassPill { Number = "0" };
-            Put(Page, titlePill, 332, 151, 186, 24);
-            var min = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "–" }, 442, 148, 30, 30, "Minimize");
+            titlePill = new GlassPill { Number = "0", Home = false, Dot = true };
+            Put(Page, titlePill, 332, 151, 100, 24);
+            var min = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Icon = "minimize" }, 442, 148, 30, 30, "Minimize");
             min.Click += delegate { WindowState = WindowState.Minimized; };
-            var close = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "X" }, 476, 148, 30, 30, "Close");
+            var close = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Icon = "close" }, 476, 148, 30, 30, "Close");
             close.Click += delegate { Close(); };
             // The nav bar: Q [tabs] E at the top of the panel, and the moving cyan bar under the tabs.
             Put(Page, new GlassRule(), 68, 188, 438, 1);
@@ -498,10 +498,8 @@ namespace CapriDesktop
             PointsShop shop = pet.Points;
             string balance = shop == null ? "0" : shop.Balance.ToString("N0");
             points.Number = balance;
-            points.Lit = shop != null && (shop.MaxReady || shop.MaxActive);
             points.InvalidateVisual();
             titlePill.Number = balance;
-            titlePill.Lit = shop != null && shop.MaxActive;
             titlePill.InvalidateVisual();
             // The title badge and the MAX READY note, like Windows' NoteText + NoteRow.
             string title = shop == null ? null : shop.Title;
