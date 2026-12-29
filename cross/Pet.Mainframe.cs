@@ -351,6 +351,9 @@ namespace CapriDesktop
         }
         internal void OpenMainframe()
         {
+            // Under --glass her HOME is the glass sheet, for the eye test; the legacy frame stays the default
+            // until the glass pages (settings, tools) are all ported. ponytail: swap the branch when they are.
+            if (Program.Glass && Program.Smoke == null) { OpenGlassHome(); return; }
             if (mainframe == null)
             {
                 mainframe = new Mainframe(this);
@@ -359,6 +362,18 @@ namespace CapriDesktop
                 if (Program.Smoke == null && !QuietPng) { RefreshBrains(); if (voices == null) ListVoices(); }
             }
             else { mainframe.Show(); mainframe.WindowState = WindowState.Normal; mainframe.Activate(); }
+        }
+        private GlassHomeSheet glassHome;
+        private void OpenGlassHome()
+        {
+            if (glassHome == null)
+            {
+                glassHome = new GlassHomeSheet(this);
+                glassHome.Closed += (_, _) => glassHome = null;
+                glassHome.Sync();
+                glassHome.Show();
+            }
+            else { glassHome.Show(); glassHome.WindowState = WindowState.Normal; glassHome.Activate(); }
         }
         internal void CloseMainframe() { mainframe?.Shut(); }
         private string MainframeTool(string page)

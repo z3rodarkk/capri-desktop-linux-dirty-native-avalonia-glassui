@@ -362,7 +362,7 @@ namespace CapriDesktop
             foreach (GlassTool tool in GlassTools.Order(chipIndex, sortIndex, recent))
             {
                 var tile = new GlassTile { Icon = tool.Icon, Tag = GlassTools.Cats[tool.Cat], Name = tool.Name, Hue = tool.Cat, Picked = tool.Id == pickedId };
-                gridHost.Add(tile, tool.Id, 6 + (at % 4) * 109.5, 6 + (at / 4) * 102, 99.5, 92);
+                gridHost.Add(tile, tool.Id, Math.Round(6 + (at % 4) * 109.5), 6 + (at / 4) * 102, 99, 92);
                 string id = tool.Id;
                 tile.PointerPressed += delegate { Pick(id); };
                 at++;

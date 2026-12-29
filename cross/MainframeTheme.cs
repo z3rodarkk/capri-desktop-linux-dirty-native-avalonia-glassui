@@ -1383,21 +1383,35 @@ namespace CapriDesktop
                 MainframeTheme.TrackedText(context, "PTS", new Rect(nx + numberW + 6, chip.Y, unitW + 2, chip.Height), new SolidColorBrush(text), 10, MainframeTheme.Label, 10 * .16, FontWeight.Bold, TextAlignment.Left);
             else if (Dot)
             {
-                // The right glow dot: a soft cyan halo behind the crisp diamond, like Windows' blurred ellipse.
+                // The right glow dot: a soft cyan halo behind the crisp diamond, like Windows' sigma-3
+                // blurred ellipse over a filled diamond. ponytail: Avalonia has no blur, so three filled
+                // diamonds at falling alpha stand in for the halo.
                 double cx = chip.Right - 9, cy = centre;
-                var halo = new StreamGeometry();
-                using (var stream = halo.Open())
-                {
-                    stream.BeginFigure(new Point(cx, cy - 3), true);
-                    stream.LineTo(new Point(cx + 3, cy));
-                    stream.LineTo(new Point(cx, cy + 3));
-                    stream.LineTo(new Point(cx - 3, cy));
-                    stream.EndFigure(true);
-                }
                 Color glow = MainframeTheme.GlassA("#5EF0F6", .35);
                 if (look > 0) glow = MainframeTheme.MapGlass(glow, look);
-                context.DrawGeometry(null, new Pen(new SolidColorBrush(glow), 7), halo);
-                context.DrawGeometry(new SolidColorBrush(text), null, halo);
+                foreach (double r in new[] { 6.5, 5, 3.5 })
+                {
+                    var halo = new StreamGeometry();
+                    using (var stream = halo.Open())
+                    {
+                        stream.BeginFigure(new Point(cx, cy - r), true);
+                        stream.LineTo(new Point(cx + r, cy));
+                        stream.LineTo(new Point(cx, cy + r));
+                        stream.LineTo(new Point(cx - r, cy));
+                        stream.EndFigure(true);
+                    }
+                    context.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(glow.A * (r == 6.5 ? .35 : r == 5 ? .6 : 1)), glow.R, glow.G, glow.B)), null, halo);
+                }
+                var dot = new StreamGeometry();
+                using (var ds = dot.Open())
+                {
+                    ds.BeginFigure(new Point(cx, cy - 3), true);
+                    ds.LineTo(new Point(cx + 3, cy));
+                    ds.LineTo(new Point(cx, cy + 3));
+                    ds.LineTo(new Point(cx - 3, cy));
+                    ds.EndFigure(true);
+                }
+                context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassCyanAsColor()), null, dot);
             }
         }
     }
