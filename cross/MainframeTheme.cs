@@ -362,6 +362,15 @@ namespace CapriDesktop
                 emptyShot.Dispose();
                 if (meterLit <= emptyLit) throw new Exception("A two-tone meter did not fill: " + meterLit + " vs " + emptyLit + " lit pixels.");
                 checks.Add("PASS glass pill and meter: the points pill lights when MAX is ready and the two-tone meter fills her share cyan and the rest red");
+                var ground = new GlassGround { Width = 438, Height = 704 };
+                ground.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); ground.Arrange(new Rect(0, 0, 438, 704));
+                var groundShot = new RenderTargetBitmap(new PixelSize(438, 704), new Vector(96, 96));
+                groundShot.Render(ground);
+                int groundLit = CountLit(groundShot, new PixelRect(0, 0, 438, 704));
+                int groundTop = CountLit(groundShot, new PixelRect(0, 0, 438, 100));
+                groundShot.Dispose();
+                if (groundLit < 438 * 704 / 4 || groundTop < 438 * 100 / 8) throw new Exception("The glass ground did not fill with its glow: " + groundLit + " lit, " + groundTop + " at the top.");
+                checks.Add("PASS glass ground: the HOME page's ground fills with its wine glow, grid and scanlines");
             }
             finally { UseLook(kept); }
         }
@@ -1059,6 +1068,22 @@ namespace CapriDesktop
             double rw = Math.Min(box.Width - hw, box.Width * b);
             if (hw > 0) context.DrawRectangle(new SolidColorBrush(cyan), null, new Rect(box.X, box.Y, hw, box.Height));
             if (rw > 0) context.DrawRectangle(new SolidColorBrush(Colour.A == 0 ? rest : Colour), null, new Rect(box.X + hw, box.Y, rw, box.Height));
+        }
+    }
+
+    internal sealed class GlassCaption : Control
+    {
+        private string text = "";
+        internal string Text { get { return text; } set { value = value ?? ""; if (text == value) return; text = value; InvalidateVisual(); } }
+        internal IBrush Ink = MainframeTheme.GlassRed;
+        internal double Size = 11;
+        internal double Track;
+        internal bool Bold = true, Ellipsis;
+        internal TextAlignment Align;
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            MainframeTheme.TrackedText(context, text, new Rect(0, 0, Bounds.Width, Bounds.Height), Ink, Size, MainframeTheme.Label, Track, Bold ? FontWeight.Bold : FontWeight.SemiBold, Align, 1, Ellipsis);
         }
     }
 
