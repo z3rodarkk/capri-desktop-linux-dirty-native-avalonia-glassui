@@ -385,13 +385,13 @@ namespace CapriDesktop
         private void Strip()
         {
             var bed = new GlassStrip { Width = 438, Height = 71.2 };
-            Put(Page, bed, 68, 784.4, 438, 71.2);
+            At(Page, bed, 68, 784.4, 438, 71.2);
             stripIcon = new GlassIconBed { Width = 42, Height = 42 };
-            Put(Page, stripIcon, 80, 799, 42, 42);
-            nameCaption = Put(Page, new GlassCaption { Text = "HER COMPUTER", Face = MainframeTheme.GlassFonts.Name, Ink = MainframeTheme.GlassRed }, 134, 792.4, 259, 21);
-            typeCaption = Put(Page, new GlassCaption { Text = "TOOL · DO", Face = MainframeTheme.GlassFonts.Type, Ink = new SolidColorBrush(MainframeTheme.HueColour(0)) }, 134, 799.4, 120, 11);
-            capCaption = Put(Page, new GlassCaption { Text = "Her own little PC. She looks things up there first.", Face = MainframeTheme.GlassFonts.Cap, Ink = MainframeTheme.GlassInk, Lines = 2 }, 134, 816.4, 259, 31.2);
-            openButton = Put(Page, new GlassButton { Style = GlassButtonStyle.CtaSmall, Text = "OPEN", KeyCap = "F", Lit = true }, 405, 803, 91, 34, "Open the picked tool");
+            At(Page, stripIcon, 80, 799, 42, 42);
+            nameCaption = At(Page, new GlassCaption { Text = "HER COMPUTER", Face = MainframeTheme.GlassFonts.Name, Ink = MainframeTheme.GlassRed }, 134, 792.4, 259, 21);
+            typeCaption = At(Page, new GlassCaption { Text = "TOOL · DO", Face = MainframeTheme.GlassFonts.Type, Ink = new SolidColorBrush(MainframeTheme.HueColour(0)) }, 134, 799.4, 120, 11);
+            capCaption = At(Page, new GlassCaption { Text = "Her own little PC. She looks things up there first.", Face = MainframeTheme.GlassFonts.Cap, Ink = MainframeTheme.GlassInk, Lines = 2 }, 134, 816.4, 259, 31.2);
+            openButton = At(Page, new GlassButton { Style = GlassButtonStyle.CtaSmall, Text = "OPEN", KeyCap = "F", Lit = true }, 405, 803, 91, 34, "Open the picked tool");
             openButton.Click += delegate { OpenPicked(); };
             StripPick(pickedId);
         }

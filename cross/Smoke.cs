@@ -207,6 +207,37 @@ namespace CapriDesktop
                 string kept = GlassTools.Remember(GlassTools.Remember(GlassTools.Remember("", "clips"), "music"), "clips");
                 if (kept != "clips,music") throw new Exception("The glass HOME recent list kept " + kept + ".");
                 checks.Add("PASS glass home card: her brain kind, security preset, points balance, tool table, chips, sorts and recents all match her own state");
+                // The footer buttons fit their labels like Windows' ButtonFit: shaped width rounded up
+                // to a whole pixel plus 18 of padding, 12 more for the HOLOGRAM dot, and the row starts
+                // at the CAPRI label's 55.8 offset (page x 123.8).
+                string[] footLabels = { "HIDE", "BRING HERE", "RIDE CURSOR", "HOLOGRAM" };
+                double footX = 123.8;
+                for (int i = 0; i < footLabels.Length; i++)
+                {
+                    double fit = MainframeTheme.FooterFit(footLabels[i], i == 3);
+                    double expect = Math.Ceiling(MainframeTheme.GlassTyper.Measure(footLabels[i], new MainframeTheme.GlassFont(MainframeTheme.Label, 10, .12, 10, true))) + 18 + (i == 3 ? 12 : 0);
+                    if (Math.Abs(fit - expect) > .0001) throw new Exception("The footer button " + footLabels[i] + " fits " + fit + " px, not the ButtonFit " + expect + ".");
+                    if (fit < 40 || fit > 130) throw new Exception("The footer button " + footLabels[i] + " is an odd width: " + fit + ".");
+                    footX += fit + 8;
+                }
+                if (footX > 68 + 438 + 1) throw new Exception("The footer buttons run past the page's right edge: ended at " + footX + ".");
+                checks.Add("PASS glass footer: HIDE, BRING HERE, RIDE CURSOR and the HOLOGRAM dot button fit their labels like Windows' ButtonFit");
+                // The card's SETUP button carries the plain ">" arrow Windows draws (GlassButton arrow),
+                // and the NEONI PAD keeps its "\u203a" chevron: only the footer row is ButtonFit fitted.
+                if (homeCard.SetupText != "SETUP >") throw new Exception("The glass SETUP button says " + homeCard.SetupText + ", not SETUP >.");
+                checks.Add("PASS glass setup: the card's SETUP button says SETUP > with Windows' plain arrow");
+                // The tile names wrap on words at most two lines; HER COMPUTER is one line on a 99 px tile
+                // when the tracked advance is measured the Windows way, like the Windows GlassUi.Tile.
+                var nameFont = MainframeTheme.GlassFonts.TileName;
+                double nameH = MainframeTheme.GlassTyper.WrappedHeight("HER COMPUTER", nameFont, 99 - 8, 2);
+                if (nameH != nameFont.Line) throw new Exception("HER COMPUTER draws " + nameH + " tall, not the one line " + nameFont.Line + " the Windows tile shows.");
+                foreach (GlassTool tool in GlassTools.All)
+                {
+                    if (tool.Name.Length == 0) continue;
+                    if (MainframeTheme.GlassTyper.WrappedHeight(tool.Name, nameFont, 99 - 8, 2) > 2 * nameFont.Line)
+                        throw new Exception("The tile name " + tool.Name + " overflows its two-line box.");
+                }
+                checks.Add("PASS glass tile names: every tool name wraps in two lines and HER COMPUTER fits its tile on one");
                 // The count badge must reach the bitmap, like the Windows [35].
                 using (RenderTargetBitmap countShot = new RenderTargetBitmap(new PixelSize(60, 24), new Vector(96, 96)))
                 {
