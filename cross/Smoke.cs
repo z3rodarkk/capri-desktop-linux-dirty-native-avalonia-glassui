@@ -171,7 +171,7 @@ namespace CapriDesktop
                 if (homeCard.Page.Height != 1002 || homeCard.Page.Width != 544) throw new Exception("The glass mainframe is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 544x1002.");
                 if (homeCard.BrainLabel != pet.MainframeBrainKindLabel.ToUpperInvariant() || homeCard.SecurityLabel != Security.PresetName.ToUpperInvariant())
                     throw new Exception("The glass HOME card disagreed with her state: " + homeCard.BrainLabel + " / " + homeCard.SecurityLabel + " vs " + pet.MainframeBrainKindLabel + " / " + Security.PresetName);
-                if (homeCard.PointsLabel != pet.Points.Balance + " PTS") throw new Exception("The glass HOME points pill said " + homeCard.PointsLabel + " instead of " + pet.Points.Balance + " PTS.");
+                if (homeCard.PointsLabel != pet.Points.Balance.ToString("N0") + " PTS") throw new Exception("The glass HOME points pill said " + homeCard.PointsLabel + " instead of " + pet.Points.Balance.ToString("N0") + " PTS.");
                 if (GlassTools.All.Length != 35) throw new Exception("The glass HOME tool table has " + GlassTools.All.Length + " tools, not 35.");
                 if (GlassTools.CountOf(0) != 35 || GlassTools.CountOf(1) != 16 || GlassTools.CountOf(2) != 4 || GlassTools.CountOf(3) != 6 || GlassTools.CountOf(4) != 9) throw new Exception("The glass HOME chips counted " + GlassTools.CountOf(1) + "/" + GlassTools.CountOf(2) + "/" + GlassTools.CountOf(3) + "/" + GlassTools.CountOf(4) + " for DO/PLAY/MAKE/HER, not 16/4/6/9.");
                 List<string> az = GlassTools.Order(0, 1, "").ConvertAll(t => t.Name);
@@ -179,6 +179,17 @@ namespace CapriDesktop
                 string kept = GlassTools.Remember(GlassTools.Remember(GlassTools.Remember("", "clips"), "music"), "clips");
                 if (kept != "clips,music") throw new Exception("The glass HOME recent list kept " + kept + ".");
                 checks.Add("PASS glass home card: her brain kind, security preset, points balance, tool table, chips, sorts and recents all match her own state");
+                // The count badge must reach the bitmap, like the Windows [35].
+                using (RenderTargetBitmap countShot = new RenderTargetBitmap(new PixelSize(60, 24), new Vector(96, 96)))
+                {
+                    var countCaption = new GlassCaption { Text = "[35]", Size = 15, Ink = MainframeTheme.GlassCyan, Width = 66, Height = 24 };
+                    countCaption.Measure(new Size(66, 24)); countCaption.Arrange(new Rect(0, 0, 66, 24));
+                    using (var layer = countShot.CreateDrawingContext()) countCaption.Render(layer);
+                    int litCount = MainframeTheme.CountLit(countShot, new PixelRect(0, 0, 60, 24));
+                    countShot.Dispose();
+                    if (litCount < 20) throw new Exception("The glass count badge drew only " + litCount + " pixels.");
+                }
+                checks.Add("PASS glass count: the tools count badge renders its digits");
                 // Her glass home, drawn for your eyes: the screenshot the eye test reads.
                 homeCard.Show();
                 homeCard.SavePicture(Path.Combine(folder, "home.png"));

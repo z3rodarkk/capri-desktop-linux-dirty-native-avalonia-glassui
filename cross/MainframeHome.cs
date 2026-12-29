@@ -143,13 +143,16 @@ namespace CapriDesktop
         private GlassCaption brain, voice, hearing, security, character, count, nameCaption, typeCaption, capCaption;
         private GlassButton brainSwitch, motionSwitch, setup, openButton;
         private GlassPill points;
+        private GlassPill titlePill;
+        private GlassCaption badge, maxNote;
+        private GlassCharge maxBar;
         private GlassCard card;
         private GlassDropdown sort;
         private readonly GlassChip[] chips = new GlassChip[5];
-        private readonly Dictionary<string, GlassTile> grid = new Dictionary<string, GlassTile>();
+        private GlassGridHost gridHost;
+        private GlassIconBed stripIcon;
         private readonly GlassCaption[] usingNumbers = new GlassCaption[3];
         private readonly GlassMeter[] usingMeters = new GlassMeter[3];
-        private readonly GlassTile stripIcon;
         private int chipIndex, sortIndex, picked;
         private string recent = "";
         private readonly DispatcherTimer sampleClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
@@ -198,6 +201,9 @@ namespace CapriDesktop
             // The title row inside the panel: HOME at (68,146) and – × at the right.
             var title = Put(Page, new GlassCaption { Text = "HOME", Size = 26, Track = 26 * .05, Ink = MainframeTheme.GlassRed }, 68, 146, 250, 29);
             AutomationProperties.SetName(title, "HOME");
+            // The points pill beside the title, like Windows' DrawTitle (TitleBox 284,21 → panel).
+            titlePill = new GlassPill { Number = "0" };
+            Put(Page, titlePill, 332, 151, 186, 24);
             var min = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "–" }, 442, 148, 30, 30, "Minimize");
             min.Click += delegate { WindowState = WindowState.Minimized; };
             var close = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "X" }, 476, 148, 30, 30, "Close");
@@ -207,11 +213,12 @@ namespace CapriDesktop
             Nav();
         }
 
-        // The nav row, like Windows' DrawNav: Q, four tabs and E, with the cyan bar under HOME.
+        // The nav row, like Windows' DrawNav: Q and E keycaps, four tabs, the single cyan bar under the
+        // picked tab, and the |___|___| ruler under everything.
         private void Nav()
         {
-            var q = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "Q", Tone = 1 }, 80, 212, 20, 20, "Previous tab");
-            var e = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "E", Tone = 1 }, 474, 212, 20, 20, "Next tab");
+            var q = Put(Page, new GlassKeyCap { Text = "Q" }, 80, 212, 20, 20, "Previous tab");
+            var e = Put(Page, new GlassKeyCap { Text = "E" }, 474, 212, 20, 20, "Next tab");
             string[] tabNames = { "HOME", "CALLS", "MODS", "SETTINGS" };
             string[] tabIcons = { "apps", "call", "mods", "sliders" };
             for (int i = 0; i < 4; i++)
@@ -219,10 +226,14 @@ namespace CapriDesktop
                 var tab = new GlassTab { Icon = tabIcons[i], Text = tabNames[i], On = i == 0 };
                 Put(Page, tab, 106 + i * 92, 196, 86, 52);
             }
-            Put(Page, new GlassNavRule(), 122, 246, 54, 2);
+            // One cyan bar, under the picked tab (Windows: NavX + 16, width 54, blurred glow).
+            Put(Page, new GlassNavRule(), 106 + 16, 246, 54, 2);
+            // The ruler: 24px vertical ticks then a solid line, like Windows' ruler gradient.
+            Put(Page, new GlassRuler(), 68, 252, 438, 5);
         }
 
-        // The ID card, like Windows' DrawCard: her picture, name, points pill, state cells and SETUP.
+        // The ID card, like Windows' DrawCard: her picture, name, title badge, points pill, state cells
+        // with separators, the MAX READY charge row, Motion/Set once, and SETUP.
         private void Card()
         {
             card = new GlassCard();
@@ -230,17 +241,31 @@ namespace CapriDesktop
             var pic = new GlassPic { Tag = "CAPRI" };
             Put(Page, pic, 78, 280, 100, 110);
             character = Put(Page, new GlassCaption { Text = "CAPRI", Size = 16, Track = 16 * .06, Ink = MainframeTheme.GlassRed }, 192, 282, 160, 16);
-            points = Put(Page, new GlassPill { Text = "0 PTS" }, 359, 279, 137, 25);
+            // The title badge, like Windows' [NETRUNNER]: a red-inset chip beside her name.
+            badge = new GlassCaption { Text = "NETRUNNER", Size = 10, Track = 10 * .16, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F58078", 1)) };
+            Put(Page, badge, 192 + 62, 281, 78, 18);
+            var badgeFrame = new GlassBadgeFrame();
+            Put(Page, badgeFrame, 192 + 62, 281, 78, 18);
+            points = new GlassPill();
+            Put(Page, points, 359, 279, 137, 25);
             brain = Cell("BRAIN", "LOCAL", 192, 321);
             brainSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "TURN OFF" }, 259, 322.5, 79, 24, "Turn off her brain");
             brainSwitch.Click += delegate { pet.SetNoAi(!pet.MainframeNoAi); Sync(); };
             voice = Cell("VOICE", "OFF", 350, 321);
             hearing = Cell("HEARING", "AUTO", 192, 352);
             security = Cell("SECURITY", "TRUSTED", 350, 352);
-            var motion = Put(Page, new GlassCaption { Text = "Motion: FULL", Size = 11, Ink = MainframeTheme.GlassDim }, 192, 381, 150, 15);
+            // The cells' separators, like Windows' Cell(line:true): a 1px rule under BRAIN and VOICE.
+            Put(Page, new GlassRule(), 192, 350, 146, 1);
+            Put(Page, new GlassRule(), 350, 350, 146, 1);
+            var motion = Put(Page, new GlassCaption { Text = "Motion:", Size = 11, Ink = MainframeTheme.GlassDim, Bold = false }, 192, 381, 58, 15);
             motionSwitch = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "FULL" }, 252, 377.4, 86, 24, "Motion");
-            setup = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "SETUP ›" }, 68 + 438 - 96, 377.4, 90, 24, "Set up her brain");
+            var setOnce = Put(Page, new GlassCaption { Text = "Set once:", Size = 11, Ink = MainframeTheme.GlassDim, Bold = false }, 350, 381, 68, 15);
+            setup = Put(Page, new GlassButton { Style = GlassButtonStyle.KSmall, Text = "SETUP ›" }, 68 + 428 - 90, 377.4, 90, 24, "Set up her brain");
             setup.Click += delegate { pet.Frame?.OpenPage("setup"); Close(); };
+            // The MAX READY row, like Windows' NoteRow: a charge bar across the card with the note right-aligned.
+            maxBar = new GlassCharge();
+            Put(Page, maxBar, 192, 311, 180, 3);
+            maxNote = Put(Page, new GlassCaption { Text = "", Size = 10.5, Track = 10.5 * .16, Ink = MainframeTheme.GlassDim, Bold = false, Align = TextAlignment.Right }, 388, 303, 108, 14);
         }
 
         // A state cell on the ID card: a small tracked label over a mono value.
@@ -253,7 +278,8 @@ namespace CapriDesktop
             return line;
         }
 
-        // The USING row, like Windows' DrawUsing: CPU, RAM and GPU with meters fed by the resources sampler.
+        // The USING row, like Windows' DrawUsing: CPU, RAM and GPU with meters fed by the resources
+        // sampler, the whole row a button opening the Resources sheet, and the arrow at its right.
         private void UsingRow()
         {
             Put(Page, new GlassRule(), 78, 401.9, 418, 1);
@@ -268,14 +294,22 @@ namespace CapriDesktop
                 usingNumbers[i] = Put(Page, new GlassCaption { Text = "-", Size = 12.5, Ink = MainframeTheme.GlassInk, Bold = false }, slots[i] + 42, 409.9, 80, 12.5);
                 AutomationProperties.SetName(usingNumbers[i], names[i] + " use");
             }
+            // The whole row opens the Resources sheet, like Windows' home.using hit.
+            var row = new Control { Cursor = new Cursor(StandardCursorType.Hand) };
+            row.PointerPressed += (_, e) => { e.Handled = true; new ResourcesSheet(pet).Show(this); };
+            Put(Page, row, 78, 402, 418, 20);
+            // The right-pointing arrow at the row's end, like Windows' arrow poly.
+            var arrow = new GlassArrow();
+            Put(Page, arrow, 490, 411.6, 6, 9);
         }
 
-        // The TOOLS row, like Windows' DrawHeader + DrawChips + DrawGrid: the TOOLS title, count, sort
-        // dropdown, five chips, and the tile grid.
+        // The TOOLS row, like Windows' DrawHeader + DrawChips + DrawGrid: the TOOLS title, live count,
+        // the SORTING label and sort dropdown, five chips, and the tile grid in its scroll region.
         private void ToolsRow()
         {
             Put(Page, new GlassCaption { Text = "TOOLS", Size = 22, Track = 22 * .08, Ink = MainframeTheme.GlassRed }, 68, 443.4, 80, 28);
-            count = Put(Page, new GlassCaption { Text = "[35]", Size = 15, Ink = MainframeTheme.GlassCyan }, 141.6, 447.9, 40, 19);
+            count = Put(Page, new GlassCaption { Text = "[35]", Size = 15, Ink = MainframeTheme.GlassCyan }, 138, 445.9, 66, 24);
+            Put(Page, new GlassCaption { Text = "SORTING", Size = 11, Track = 11 * .18, Ink = new SolidColorBrush(MainframeTheme.GlassA("#E8423F", 1)) }, 305, 451.3, 60, 12);
             sort = new GlassDropdown();
             sort.Options(GlassTools.Sorts);
             sort.Pick(0);
@@ -291,6 +325,9 @@ namespace CapriDesktop
                 Put(Page, chips[i], 68 + i * 77, 480.4, 70, 46);
                 chips[i].PointerPressed += delegate { SetChip(index); };
             }
+            // The scroll region: the tile grid lives in a clipped viewport, like Windows' BeginScroll.
+            gridHost = new GlassGridHost();
+            Put(Page, gridHost, 62, 530.4, 444, 246);
             Deal();
         }
 
@@ -305,40 +342,53 @@ namespace CapriDesktop
         // Re-deals the tile grid for the chip and sort now chosen, like Windows' DrawGrid.
         private void Deal()
         {
-            foreach (KeyValuePair<string, GlassTile> pair in grid) Page.Children.Remove(pair.Value);
-            grid.Clear();
+            gridHost.Clear();
             int at = 0;
             foreach (GlassTool tool in GlassTools.Order(chipIndex, sortIndex, recent))
             {
                 var tile = new GlassTile { Icon = tool.Icon, Tag = GlassTools.Cats[tool.Cat], Name = tool.Name, Hue = tool.Cat, Picked = tool.Id == "computer" };
-                Put(Page, tile, 62 + (at % 4) * 109.5, 530.4 + (at / 4) * 102, 99.5, 92);
+                gridHost.Add(tile, (at % 4) * 109.5, (at / 4) * 102, 99.5, 92);
                 string id = tool.Id;
                 tile.PointerPressed += delegate { Pick(id); };
-                grid[id] = tile;
                 at++;
             }
-            count.Text = "[" + GlassTools.CountOf(chipIndex) + "]";
+            count.Text = "[" + gridHost.Tiles + "]";
         }
 
         private void Pick(string id)
         {
             picked = Array.FindIndex(GlassTools.All, t => t.Id == id);
-            foreach (KeyValuePair<string, GlassTile> pair in grid) pair.Value.Picked = pair.Key == id;
+            gridHost.Pick(id);
+            StripPick(id);
         }
 
-        // The strip under the grid, like Windows' DrawStrip: the picked tool's icon, name, type and caption,
-        // with OPEN [F].
+        // The strip under the grid, like Windows' DrawStrip: the picked tool's icon bed, name, type and
+        // caption, with OPEN [F].
         private void Strip()
         {
             var bed = new GlassStrip { Width = 438, Height = 71.2 };
             Put(Page, bed, 68, 784.4, 438, 71.2);
-            var icon = new GlassTile { Icon = "computer", Tag = "DO", Name = "", Hue = 0, Width = 42, Height = 42 };
-            Put(Page, icon, 80, 799, 42, 42);
+            stripIcon = new GlassIconBed { Width = 42, Height = 42 };
+            Put(Page, stripIcon, 80, 799, 42, 42);
             nameCaption = Put(Page, new GlassCaption { Text = "HER COMPUTER", Size = 16, Track = 16 * .06, Ink = MainframeTheme.GlassRed }, 134, 792.4, 259, 21);
             typeCaption = Put(Page, new GlassCaption { Text = "TOOL · DO", Size = 11, Track = 11 * .18, Ink = new SolidColorBrush(MainframeTheme.HueColour(0)) }, 134, 799.4, 120, 11);
             capCaption = Put(Page, new GlassCaption { Text = "Her own little PC. She looks things up there first.", Size = 12, Ink = MainframeTheme.GlassInk, Bold = false }, 134, 816.4, 259, 31.2);
             openButton = Put(Page, new GlassButton { Style = GlassButtonStyle.CtaSmall, Text = "OPEN", KeyCap = "F", Lit = true }, 405, 803, 91, 34, "Open the picked tool");
             openButton.Click += delegate { OpenPicked(); };
+        }
+
+        // Puts the picked tool on the strip, like Windows' Pick + Info.
+        private void StripPick(string id)
+        {
+            GlassTool tool = Array.Find(GlassTools.All, t => t.Id == id);
+            if (tool == null) return;
+            stripIcon.Icon = tool.Icon;
+            stripIcon.Hue = tool.Cat;
+            stripIcon.InvalidateVisual();
+            nameCaption.Text = tool.Name;
+            typeCaption.Text = "TOOL · " + GlassTools.Cats[tool.Cat];
+            typeCaption.Ink = new SolidColorBrush(MainframeTheme.HueColour(tool.Cat));
+            capCaption.Text = tool.Caption;
         }
 
         private void OpenPicked()
@@ -392,6 +442,17 @@ namespace CapriDesktop
         {
             if (closed || sampling) return;
             sampling = true;
+            // The first read is synchronous so the USING numbers are there the moment she shows, like
+            // Windows' first Sleep(700)-then-refresh; later reads stay on the pool.
+            if (!sampled)
+            {
+                ResourceView first = null;
+                try { first = sampler.Read(false); }
+                catch (Exception) { }
+                finally { sampling = false; }
+                if (first != null) Take(first);
+                return;
+            }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 ResourceView view = null;
@@ -425,7 +486,7 @@ namespace CapriDesktop
             sampled = true;
         }
 
-        // Puts her live state on the card, like the old GlassHomeSheet's Sync.
+        // Puts her live state on the card and the title pill, like the old GlassHomeSheet's Sync.
         internal void Sync()
         {
             character.Text = Brain.Nickname ?? "CAPRI";
@@ -435,14 +496,33 @@ namespace CapriDesktop
             hearing.Text = pet.HearingNow.Text.ToUpperInvariant();
             security.Text = Security.PresetName.ToUpperInvariant();
             PointsShop shop = pet.Points;
-            points.Text = (shop == null ? 0 : shop.Balance) + " PTS";
-            points.Lit = shop != null && shop.MaxReady;
+            string balance = shop == null ? "0" : shop.Balance.ToString("N0");
+            points.Number = balance;
+            points.Lit = shop != null && (shop.MaxReady || shop.MaxActive);
             points.InvalidateVisual();
+            titlePill.Number = balance;
+            titlePill.Lit = shop != null && shop.MaxActive;
+            titlePill.InvalidateVisual();
+            // The title badge and the MAX READY note, like Windows' NoteText + NoteRow.
+            string title = shop == null ? null : shop.Title;
+            badge.Text = string.IsNullOrEmpty(title) ? "NETRUNNER" : title.ToUpperInvariant();
+            badge.InvalidateVisual();
+            if (shop != null && shop.Enabled)
+            {
+                int goal = PointsShop.PassPrices[0];
+                maxBar.Progress = Math.Min(1, (double)shop.Balance / goal);
+                maxBar.Lit = shop.MaxReady || shop.MaxActive;
+                maxBar.InvalidateVisual();
+                maxNote.Text = shop.MaxReady ? "MAX READY" : shop.Balance < goal ? (goal - shop.Balance) + " TO MAX 1H" : "MAX OPENS SOON";
+                maxNote.Ink = shop.MaxReady ? MainframeTheme.GlassCyan : MainframeTheme.GlassDim;
+            }
+            else { maxBar.Progress = 0; maxBar.InvalidateVisual(); maxNote.Text = ""; }
         }
 
         internal string BrainLabel { get { return brain.Text; } }
         internal string SecurityLabel { get { return security.Text; } }
-        internal string PointsLabel { get { return points.Text; } }
+        internal string PointsLabel { get { return points.Number + " PTS"; } }
+
     }
 
     // A flat glass rule line.
@@ -455,6 +535,168 @@ namespace CapriDesktop
             Color ink = MainframeTheme.GlassA("#E84246", .7);
             if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
             context.FillRectangle(new SolidColorBrush(ink), new Rect(0, 0, Bounds.Width, Bounds.Height));
+        }
+    }
+
+    // The MAX charge bar, like Windows' GlassPoints.Charge: a track with the balance's progress filled
+    // red, or cyan with a blur glow when Max is ready.
+    internal sealed class GlassCharge : Control
+    {
+        internal double Progress;
+        internal bool Lit;
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color track = MainframeTheme.GlassA("#FFFFFF", .1), red = MainframeTheme.GlassRedAsColor(), cyan = MainframeTheme.GlassCyanAsColor();
+            if (look > 0) { track = MainframeTheme.MapGlass(track, look); red = MainframeTheme.MapGlass(red, look); cyan = MainframeTheme.MapGlass(cyan, look); }
+            context.FillRectangle(new SolidColorBrush(track), new Rect(0, 0, Bounds.Width, Bounds.Height));
+            double w = Math.Max(0, Math.Min(1, Progress)) * Bounds.Width;
+            if (w <= 0) return;
+            if (Lit) context.FillRectangle(new SolidColorBrush(MainframeTheme.GlassA("#5EF0F6", .7)), new Rect(-2, -2, w + 4, Bounds.Height + 4));
+            context.FillRectangle(new SolidColorBrush(Lit ? cyan : red), new Rect(0, 0, w, Bounds.Height));
+        }
+    }
+
+    // The card title badge's inset frame, like Windows' Tag: a red-inset chip around the title text.
+    internal sealed class GlassBadgeFrame : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color rim = MainframeTheme.GlassA("#FF5F58", .6);
+            if (look > 0) rim = MainframeTheme.MapGlass(rim, look);
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), new Rect(0, 0, Bounds.Width, Bounds.Height));
+        }
+    }
+
+    // The nav ruler, like Windows' ruler gradient: a row of 24px vertical ticks over a solid line.
+    internal sealed class GlassRuler : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color tick = MainframeTheme.GlassA("#FF5F58", .5), line = MainframeTheme.GlassA("#FF5F58", .45);
+            if (look > 0) { tick = MainframeTheme.MapGlass(tick, look); line = MainframeTheme.MapGlass(line, look); }
+            var pen = new Pen(new SolidColorBrush(tick), 1);
+            for (double x = 0; x < Bounds.Width; x += 24) context.DrawLine(pen, new Point(x, 0), new Point(x, Bounds.Height - 1));
+            context.FillRectangle(new SolidColorBrush(line), new Rect(0, Bounds.Height - 1, Bounds.Width, 1));
+        }
+    }
+
+    // The tile grid's scroll region, like Windows' BeginScroll: a clipped viewport over the rows of
+    // tiles, wheel- and drag-scrolled, with the red scrollbar at its right edge.
+    internal sealed class GlassGridHost : Decorator
+    {
+        private readonly Canvas inner = new Canvas();
+        private readonly List<GlassTile> tiles = new List<GlassTile>();
+        private double offset, contentHeight, viewHeight;
+        internal int Tiles { get { return tiles.Count; } }
+
+        public GlassGridHost()
+        {
+            ClipToBounds = true;
+            inner.Background = Brushes.Transparent;
+            Child = inner;
+            PointerWheelChanged += (_, e) =>
+            {
+                e.Handled = true;
+                offset = Math.Max(0, Math.Min(MaxScroll, offset - e.Delta.Y * 36));
+                inner.RenderTransform = new TranslateTransform(0, -offset);
+                InvalidateVisual();
+            };
+        }
+
+        private double MaxScroll { get { return Math.Max(0, contentHeight - viewHeight); } }
+
+        internal void Clear()
+        {
+            tiles.Clear();
+            inner.Children.Clear();
+            offset = 0;
+            inner.RenderTransform = new TranslateTransform(0, 0);
+        }
+
+        internal void Add(GlassTile tile, double x, double y, double w, double h)
+        {
+            tile.Width = w; tile.Height = h;
+            Canvas.SetLeft(tile, x); Canvas.SetTop(tile, y);
+            inner.Children.Add(tile);
+            tiles.Add(tile);
+            contentHeight = Math.Max(contentHeight, y + h);
+        }
+
+        internal void Pick(string id)
+        {
+            for (int i = 0; i < tiles.Count; i++) tiles[i].Picked = GlassTools.All[Math.Min(i, GlassTools.All.Length - 1)].Id == id;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            viewHeight = finalSize.Height;
+            return base.ArrangeOverride(finalSize);
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            // The red scrollbar: a 4px rail at the right edge with a proportional thumb.
+            if (contentHeight > viewHeight && viewHeight > 0)
+            {
+                int look = MainframeTheme.GlassShade;
+                Color rail = MainframeTheme.GlassA("#FF5F58", .25), thumb = MainframeTheme.GlassRedAsColor();
+                if (look > 0) { rail = MainframeTheme.MapGlass(rail, look); thumb = MainframeTheme.MapGlass(thumb, look); }
+                double railX = Bounds.Width - 4;
+                context.FillRectangle(new SolidColorBrush(rail), new Rect(railX, 0, 4, Bounds.Height));
+                double k = viewHeight / contentHeight;
+                double thumbH = Math.Max(24, Bounds.Height * k);
+                double thumbY = MaxScroll <= 0 ? 0 : offset / MaxScroll * (Bounds.Height - thumbH);
+                context.FillRectangle(new SolidColorBrush(thumb), new Rect(railX, thumbY, 4, thumbH));
+            }
+            base.Render(context);
+        }
+    }
+
+    // The USING row's right-pointing arrow, like Windows' arrow poly (0,0 0,9 6,4.5).
+    internal sealed class GlassArrow : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color ink = MainframeTheme.GlassA("#F58078", .8);
+            if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
+            var tri = new StreamGeometry();
+            using (var stream = tri.Open())
+            {
+                stream.BeginFigure(new Point(0, 0), true);
+                stream.LineTo(new Point(0, Bounds.Height));
+                stream.LineTo(new Point(Bounds.Width, Bounds.Height / 2));
+                stream.EndFigure(true);
+            }
+            context.DrawGeometry(new SolidColorBrush(ink), null, tri);
+        }
+    }
+
+    // The strip's icon bed, like Windows' DrawStrip: a dark square with hatching, a hue inset rim and
+    // the tool's icon in its hue colour.
+    internal sealed class GlassIconBed : Control
+    {
+        internal string Icon;
+        internal int Hue;
+
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
+            if (box.Width <= 0 || box.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color fill = MainframeTheme.GlassA("#28080E", .6), rim = MainframeTheme.GlassA("#FF5F58", .55);
+            if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rim = MainframeTheme.MapGlass(rim, look); }
+            context.FillRectangle(new SolidColorBrush(fill), box);
+            MainframeTheme.GlassStripes(context, new RectangleGeometry(box), box, MainframeTheme.GlassA("#FF5F58", .1), 1.5, 5);
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), box);
+            GlassIcons.Draw(context, Icon, new Rect((box.Width - 26) / 2, (box.Height - 26) / 2, 26, 26), new SolidColorBrush(MainframeTheme.HueColour(Hue)));
         }
     }
 
