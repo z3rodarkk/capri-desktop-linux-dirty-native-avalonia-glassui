@@ -166,6 +166,13 @@ namespace CapriDesktop
                 FavouritesChecks();
                 X11Safety.Checks(checks);
                 MainframeTheme.GlassChecks(checks);
+                GlassHomeSheet homeCard = new GlassHomeSheet(pet);
+                homeCard.Sync();
+                if (homeCard.Page.Height != 704 || homeCard.Page.Width != 438) throw new Exception("The glass HOME page is " + homeCard.Page.Width + "x" + homeCard.Page.Height + ", not 438x704.");
+                if (homeCard.BrainLabel != pet.MainframeBrainKindLabel.ToUpperInvariant() || homeCard.SecurityLabel != Security.PresetName.ToUpperInvariant())
+                    throw new Exception("The glass HOME card disagreed with her state: " + homeCard.BrainLabel + " / " + homeCard.SecurityLabel + " vs " + pet.MainframeBrainKindLabel + " / " + Security.PresetName);
+                if (homeCard.PointsLabel != pet.Points.Balance + " PTS") throw new Exception("The glass HOME points pill said " + homeCard.PointsLabel + " instead of " + pet.Points.Balance + " PTS.");
+                checks.Add("PASS glass home card: her brain kind, security preset and points balance match her own state");
                 SpeechAudio.Checks(checks);
                 RapidVoiceShared.Checks(checks);
                 Ears.RapidChecks(checks);
