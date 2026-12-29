@@ -418,6 +418,22 @@ namespace CapriDesktop
                     if (comboLit < 170 * 120 / 20 || tabCyan < 40) throw new Exception("The tab and pic drew too little: " + comboLit + " lit, " + tabCyan + " cyan.");
                 }
                 checks.Add("PASS glass tab and pic: the tab lights cyan when on and the pic card fills with its gradient and tag plate");
+                var drop = new GlassDropdown();
+                drop.Width = 140; drop.Height = 28;
+                drop.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); drop.Arrange(new Rect(0, 0, 140, 28));
+                drop.Options(new[] { "CATEGORY", "A–Z", "RECENT" });
+                drop.Pick(1);
+                if (drop.Selected != 1) throw new Exception("A dropdown did not take its pick: still " + drop.Selected + ".");
+                int dropped = -1;
+                drop.Changed += index => dropped = index;
+                drop.Pick(2);
+                if (drop.Selected != 2 || dropped != 2) throw new Exception("A dropdown pick did not tell its change: " + drop.Selected + " and " + dropped + ".");
+                var dropShot = new RenderTargetBitmap(new PixelSize(140, 28), new Vector(96, 96));
+                dropShot.Render(drop);
+                int dropLit = CountLit(dropShot, new PixelRect(0, 0, 140, 28), 60);
+                dropShot.Dispose();
+                if (dropLit < 140 * 28 / 8) throw new Exception("A dropdown drew too little: " + dropLit + " lit.");
+                checks.Add("PASS glass dropdown: it shows its pick, tells its changes and fills its box");
             }
             finally { UseLook(kept); }
         }
@@ -1205,6 +1221,107 @@ namespace CapriDesktop
                 context.FillRectangle(new SolidColorBrush(MainframeTheme.GlassA("#F0605A", .94)), plate);
                 MainframeTheme.TrackedText(context, Tag, new Rect(8, plate.Y + 7, 54, 11), MainframeTheme.GlassDark, 9, MainframeTheme.Label, 9 * .1, FontWeight.Bold, TextAlignment.Left);
             }
+        }
+    }
+
+    internal sealed class GlassDropdown : Control
+    {
+        private string[] options = new string[0];
+        internal int Selected;
+        private bool open;
+        internal event Action<int> Changed;
+        internal GlassDropdown()
+        {
+            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
+            PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                {
+                    Focus(); e.Handled = true;
+                    Toggle();
+                }
+            };
+        }
+        internal void Options(string[] list)
+        {
+            options = list ?? new string[0];
+            if (Selected >= options.Length) Selected = Math.Max(0, options.Length - 1);
+            InvalidateVisual();
+        }
+        internal void Pick(int index)
+        {
+            if (index < 0 || index >= options.Length || index == Selected) return;
+            Selected = index; InvalidateVisual();
+            Action<int> changed = Changed;
+            if (changed != null) Program.Guard(() => changed(index));
+        }
+        private void Toggle()
+        {
+            if (open) { open = false; MenuHost.Hide(); }
+            else if (options.Length > 0) { open = true; MenuHost.Show(this, options, Selected, PickAndClose); }
+            InvalidateVisual();
+        }
+        private void PickAndClose(int index)
+        {
+            open = false;
+            if (index != Selected) { Selected = index; InvalidateVisual(); }
+            Changed?.Invoke(Selected);
+        }
+        public override void Render(DrawingContext context)
+        {
+            var box = new Rect(0.5, 0.5, Math.Max(0, Bounds.Width - 1), Math.Max(0, Bounds.Height - 1));
+            if (box.Width <= 0 || box.Height <= 0) return;
+            int look = MainframeTheme.GlassShade;
+            Color fill = open ? MainframeTheme.GlassA("#5EF0F6", .08) : MainframeTheme.GlassA("#5A121C", .18);
+            Color rim = open ? MainframeTheme.GlassCyanAsColor() : MainframeTheme.GlassA("#FF5F58", .35);
+            Color ink = ((ISolidColorBrush)MainframeTheme.GlassInk).Color;
+            if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rim = MainframeTheme.MapGlass(rim, look); ink = MainframeTheme.MapGlass(ink, look); }
+            context.DrawRectangle(new SolidColorBrush(fill), null, box);
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), box);
+            string shown = Selected < options.Length ? options[Selected] : "";
+            MainframeTheme.TrackedText(context, MainframeTheme.Fitted(shown, box.Width - 36), new Rect(10, 0, box.Width - 36, box.Height), new SolidColorBrush(ink), 11, MainframeTheme.Label, 11 * .1, FontWeight.Bold, TextAlignment.Left);
+            double turn = open ? 1 : 0;
+            var tri = new StreamGeometry();
+            using (var stream = tri.Open())
+            {
+                double cx = box.Right - 14, cy = box.Height / 2 + 2 * (turn - .5) * 2;
+                stream.BeginFigure(new Point(cx - 4.5, cy - 3), true);
+                stream.LineTo(new Point(cx + 4.5, cy - 3));
+                stream.LineTo(new Point(cx, cy + 3));
+                stream.EndFigure(true);
+            }
+            context.DrawGeometry(new SolidColorBrush(rim), null, tri);
+            if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), new Rect(1, 1, box.Width - 2, box.Height - 2));
+        }
+
+        // One shared popup host, so a dropdown menu never leaks a Popup per open.
+        private static class MenuHost
+        {
+            private static Popup popup;
+            private static Action<int> picked;
+            internal static void Show(Control owner, string[] options, int current, Action<int> pick)
+            {
+                picked = pick;
+                var menu = new Canvas { Width = owner.Bounds.Width, Height = 8 + options.Length * 28, Background = new SolidColorBrush(MainframeTheme.GlassA("#14080E", .96)) };
+                for (int i = 0; i < options.Length; i++)
+                {
+                    int index = i;
+                    var row = new GlassButton { Style = GlassButtonStyle.KSmall, Text = options[i], Lit = i == current };
+                    row.Width = menu.Width - 8; row.Height = 24;
+                    Canvas.SetTop(row, 4 + i * 28); Canvas.SetLeft(row, 4);
+                    row.Click += delegate { picked?.Invoke(index); };
+                    menu.Children.Add(row);
+                }
+                if (popup == null)
+                {
+                    popup = new Popup { PlacementTarget = null, Placement = PlacementMode.Bottom, IsLightDismissEnabled = true };
+                    popup.Closed += delegate { if (popup.PlacementTarget is GlassDropdown dropped) dropped.open = false; };
+                }
+                popup.PlacementTarget = owner;
+                popup.Child = menu;
+                popup.Open();
+            }
+            internal static void Hide() { if (popup != null && popup.IsOpen) popup.Close(); }
         }
     }
 
