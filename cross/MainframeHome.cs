@@ -162,15 +162,18 @@ namespace CapriDesktop
         private string recent = "";
         private readonly DispatcherTimer sampleClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
         private readonly ResourceSampler sampler = new ResourceSampler();
-        private bool sampling, closed, sampled;
+        private bool sampling, closed, sampled, risen;
+        private readonly List<Control> cardSection = new List<Control>(), usingSection = new List<Control>(), toolsSection = new List<Control>();
+        private readonly GlassTween rise;
 
         internal GlassHomeSheet(Pet owner) : base("Mainframe")
         {
             pet = owner;
             ShowInTaskbar = true;
             // The whole frame zooms to fit a small screen, like the Windows frame's SetScale.
-            FitsScreen = true;
+            FitsScreen = true; Rimless = true;
             Page.Width = Wide; Page.Height = Tall;
+            rise = new GlassTween(RiseTick);
             Chrome();
             Card();
             UsingRow();
@@ -178,17 +181,59 @@ namespace CapriDesktop
             Strip();
             Kofi();
             Footer();
+            Sections();
             sampleClock.Tick += delegate { Program.Guard(Sample); };
             // The first read is synchronous so the USING numbers are there the moment she shows.
             Program.Guard(Sample);
-            Opened += delegate { Fit(Wide, Tall, 1); sampleClock.Start(); };
+            Opened += delegate { Fit(Wide, Tall, 1); sampleClock.Start(); Rise(); };
             Closed += delegate { closed = true; sampleClock.Stop(); };
             Fit(Wide, Tall, 1);
         }
 
-        // The frame's chrome, like Windows' DrawHeader + DrawSpine + DrawPanel: version, CAPRI and the
-        // MAINFRAME bar at the top (12,12), the spine at (12,130), the chamfered panel at (48,130) with
-        // title row, nav and the HOME page at panel+(20,140), and the grip at the bottom corner.
+        // Sorts the page's children into the three rising sections by where they sit: the card and its
+        // cells above the USING rule, the USING row up to TOOLS, and TOOLS with its chips and grid.
+        private void Sections()
+        {
+            foreach (Control control in Page.Children)
+            {
+                double y = Canvas.GetTop(control) + CropY;
+                if (y >= 270 && y < 401.9) cardSection.Add(control);
+                else if (y >= 401.9 && y < 443.4) usingSection.Add(control);
+                else if (y >= 443.4 && y < 530.4 + 246) toolsSection.Add(control);
+            }
+        }
+
+        // The card rise, like Windows' home.rise: each section slides up 18 px and fades in, the card
+        // first, the USING row 30 ms later, TOOLS 60 ms after that; reduced and Off draw the end state.
+        private void Rise()
+        {
+            if (risen) return;
+            risen = true;
+            if (MainframeTheme.MotionOff || MainframeTheme.Motion == GlassMotionMode.Light) return;
+            double now = Environment.TickCount;
+            rise.Value("card", 1, 320, GlassEase.Out, now, GlassKind.Move);
+            rise.Value("using", 1, 320, GlassEase.Out, now + 30, GlassKind.Move);
+            rise.Value("tools", 1, 320, GlassEase.Out, now + 60, GlassKind.Move);
+            RiseTick();
+        }
+
+        private void RiseTick()
+        {
+            double now = Environment.TickCount;
+            Shift(cardSection, rise.Value("card", 1, 320, GlassEase.Out, now, GlassKind.Move));
+            Shift(usingSection, rise.Value("using", 1, 320, GlassEase.Out, now + 30, GlassKind.Move));
+            Shift(toolsSection, rise.Value("tools", 1, 320, GlassEase.Out, now + 60, GlassKind.Move));
+        }
+
+        private static void Shift(List<Control> section, double k)
+        {
+            var move = k >= 1 ? null : new TranslateTransform(0, 18 * (1 - k));
+            foreach (Control control in section) control.RenderTransform = move;
+        }
+
+        // The frame's chrome, like Windows' DrawHeader + DrawSpine + DrawPanel: the MAINFRAME bar at the
+        // top left, the spine at (0,38) and the chamfered panel at (36,38) with title row, nav and the
+        // HOME page inside, and the grip at the bottom corner — all cropped up by (12,92).
         private void Chrome()
         {
             // The ground behind everything: full window, opaque.
