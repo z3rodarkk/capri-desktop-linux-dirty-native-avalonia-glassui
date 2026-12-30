@@ -347,6 +347,17 @@ namespace CapriDesktop
                     if (heard != 4) throw new Exception("Only " + heard + " of the tile, chip, tab and keycap presses reached a later subscriber.");
                 }
                 checks.Add("PASS glass press wiring: a tile, a chip, a tab and a keycap each pass their press on to a subscriber added after them");
+                {
+                    GlassTab tab = homeCard.TabAt(0);
+                    Point[] spots = { new Point(4, 4), new Point(43, 6), new Point(4, 26), new Point(82, 48), new Point(43, 49) };
+                    foreach (Point spot in spots)
+                    {
+                        Point win = tab.TranslatePoint(spot, homeCard) ?? spot;
+                        IInputElement hit = homeCard.InputHitTest(win);
+                        if (hit != tab) throw new Exception("A glass tab's empty area at " + spot + " did not hit the tab: " + (hit == null ? "null" : hit.GetType().Name) + ".");
+                    }
+                }
+                checks.Add("PASS glass tab hit: a tab's whole 86x52 box, icon and empty area around it, catches the pointer");
                 // The picked chip's cyan glow stays inside its 70x46 box: nothing lights the 3 px
                 // band around it where the old spill ring used to be.
                 {

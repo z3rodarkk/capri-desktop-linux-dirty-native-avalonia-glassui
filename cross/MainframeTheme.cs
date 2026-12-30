@@ -1857,6 +1857,7 @@ namespace CapriDesktop
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
+            context.FillRectangle(Brushes.Transparent, box);
             double now = Environment.TickCount;
             double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now);
             double lift = MainframeTheme.Motion == GlassMotionMode.Full ? -2 * tween.Value("lift", IsPointerOver ? 1 : 0, 240, GlassEase.Back, now, GlassKind.Move) : 0;
