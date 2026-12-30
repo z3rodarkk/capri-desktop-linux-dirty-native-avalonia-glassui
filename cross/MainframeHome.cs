@@ -632,6 +632,9 @@ namespace CapriDesktop
         internal Rect HearingValueBox { get { return BoxOf(hearing); } }
         internal double CardRight { get { return 68 - CropX + 438; } }
         internal string SetupText { get { return setup.Text; } }
+        internal string StripName { get { return nameCaption.Text; } }
+        internal GlassGridHost Grid { get { return gridHost; } }
+        internal Control ChipAt(int index) { return chips[index]; }
         private Rect BoxOf(Control child)
         {
             Point? p = child.TranslatePoint(new Point(0, 0), Page);
@@ -736,11 +739,11 @@ namespace CapriDesktop
         internal double Offset { get { return offset; } }
         internal double Max { get { return MaxScroll; } }
         internal double Thumb { get { return ThumbHeight; } }
+        internal Control TileAt(int index) { return tiles[index]; }
 
         public GlassGridHost()
         {
             ClipToBounds = true;
-            inner.Background = Brushes.Transparent;
             Child = inner;
             tween = new GlassTween(() => Apply(Environment.TickCount));
             AddHandler(PointerPressedEvent, (_, e) => Press(e), RoutingStrategies.Tunnel);
@@ -875,6 +878,10 @@ namespace CapriDesktop
 
         public override void Render(DrawingContext context)
         {
+            // The scrolled inner canvas moves up, so its own background no longer covers the
+            // viewport's lower part: the host itself catches the pointer over the gaps between tiles.
+            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+            context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
             // The red scrollbar: a 4px rail at the right edge with a proportional thumb.
             if (contentHeight > viewHeight && viewHeight > 0)
             {

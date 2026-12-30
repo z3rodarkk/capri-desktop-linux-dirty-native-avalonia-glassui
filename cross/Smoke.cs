@@ -266,6 +266,71 @@ namespace CapriDesktop
                 // Her glass home, drawn for your eyes: the screenshot the eye test reads.
                 homeCard.Show();
                 homeCard.SavePicture(Path.Combine(folder, "home.png"));
+                for (int i = 0; i < 60; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(10); }
+                // A press on a tile must reach the sheet's Pick through the tile's own press handler:
+                // the tile focuses and marks the press before the sheet hears it.
+                using (Avalonia.Input.Pointer mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                {
+                    string was = homeCard.StripName;
+                    GlassTile otherTile = null;
+                    for (int i = 0; i < homeCard.Grid.Tiles; i++)
+                    {
+                        GlassTile tile = homeCard.Grid.TileAt(i) as GlassTile;
+                        if (tile != null && tile.NameText != was) { otherTile = tile; break; }
+                    }
+                    if (otherTile == null) throw new Exception("No second tile was found to click.");
+                    string otherName = otherTile.NameText;
+                    otherTile.RaiseEvent(LeftPress(otherTile, mouse));
+                    if (homeCard.StripName != otherName) throw new Exception("A click on the tile " + otherName + " left the strip on " + homeCard.StripName + ".");
+                    Control doChip = homeCard.ChipAt(1);
+                    doChip.RaiseEvent(LeftPress(doChip, mouse));
+                    if (homeCard.Grid.Tiles != GlassTools.CountOf(1)) throw new Exception("A click on the DO chip dealt " + homeCard.Grid.Tiles + " tiles, not " + GlassTools.CountOf(1) + ".");
+                    Control allChip = homeCard.ChipAt(0);
+                    allChip.RaiseEvent(LeftPress(allChip, mouse));
+                    if (homeCard.Grid.Tiles != GlassTools.CountOf(0)) throw new Exception("A click on the ALL chip dealt " + homeCard.Grid.Tiles + " tiles, not " + GlassTools.CountOf(0) + ".");
+                }
+                checks.Add("PASS glass tile click: a press on a tile picks it and puts it on the strip, and a press on a chip re-deals the grid");
+                // The grid's gaps stay a wheel target after the grid has scrolled: the scrolled inner
+                // canvas no longer covers the viewport's lower part, so the host catches the pointer
+                // and carries the wheel to the grid's own Wheel.
+                using (Avalonia.Input.Pointer mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                {
+                    GlassGridHost grid = homeCard.Grid;
+                    if (grid.Max <= 0) throw new Exception("The glass HOME grid reports no scroll range in the smoke: " + grid.Max + ".");
+                    grid.SlideTo(162);
+                    for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
+                    double before = grid.Offset;
+                    Point gap = new Point(110, 100);
+                    Avalonia.Input.IInputElement hit = grid.InputHitTest(gap);
+                    if (hit != grid) throw new Exception("The glass grid's gap no longer hits the grid after scrolling to " + grid.Offset + ": " + (hit == null ? "null" : hit.GetType().Name) + ".");
+                    Point win = grid.TranslatePoint(gap, homeCard) ?? gap;
+                    hit.RaiseEvent(new PointerWheelEventArgs(hit, mouse, homeCard, win, 0, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None, new Vector(0, -1)));
+                    for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
+                    if (grid.Offset <= before) throw new Exception("A wheel over the grid's gap did not move it: " + grid.Offset + " from " + before + ".");
+                    grid.SlideTo(0);
+                    for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
+                }
+                checks.Add("PASS glass grid gap: after scrolling, a wheel over the gap between tiles still hits the grid and scrolls it");
+                // A tile, a chip, a tab and a keycap each hand their press on to whatever the sheet
+                // subscribes afterwards: none of their own press handlers eats the bubble.
+                using (Avalonia.Input.Pointer mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                {
+                    int heard = 0;
+                    var pressTile = new GlassTile { Icon = "computer", TagText = "DO", NameText = "T", Hue = 0, Width = 99, Height = 92 };
+                    var pressChip = new GlassChip { Icon = "apps", Text = "ALL", Width = 70, Height = 46 };
+                    var pressTab = new GlassTab { Icon = "apps", Text = "HOME", Width = 86, Height = 52 };
+                    var pressKey = new GlassKeyCap { Text = "Q", Width = 20, Height = 20 };
+                    pressTile.PointerPressed += delegate { heard++; };
+                    pressChip.PointerPressed += delegate { heard++; };
+                    pressTab.PointerPressed += delegate { heard++; };
+                    pressKey.PointerPressed += delegate { heard++; };
+                    pressTile.RaiseEvent(LeftPress(pressTile, mouse));
+                    pressChip.RaiseEvent(LeftPress(pressChip, mouse));
+                    pressTab.RaiseEvent(LeftPress(pressTab, mouse));
+                    pressKey.RaiseEvent(LeftPress(pressKey, mouse));
+                    if (heard != 4) throw new Exception("Only " + heard + " of the tile, chip, tab and keycap presses reached a later subscriber.");
+                }
+                checks.Add("PASS glass press wiring: a tile, a chip, a tab and a keycap each pass their press on to a subscriber added after them");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);

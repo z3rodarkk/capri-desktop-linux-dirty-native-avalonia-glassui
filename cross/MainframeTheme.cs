@@ -1430,7 +1430,7 @@ namespace CapriDesktop
             Child = layers;
             tween = new GlassTween(Step);
             SizeChanged += (_, _) => Place();
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); pressed = true; e.Handled = true; Step(); } };
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); pressed = true; Step(); } };
             PointerReleased += (_, _) => { if (pressed) { pressed = false; Step(); } };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 200, GlassEase.Out, Environment.TickCount); Step(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 200, GlassEase.Out, Environment.TickCount); if (pressed) { pressed = false; Step(); } };
@@ -1536,7 +1536,7 @@ namespace CapriDesktop
         {
             tween = new GlassTween(InvalidateVisual);
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); } };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
         }
@@ -1804,7 +1804,7 @@ namespace CapriDesktop
         {
             tween = new GlassTween(InvalidateVisual);
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); } };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
         }
@@ -1831,7 +1831,7 @@ namespace CapriDesktop
         public GlassKeyCap()
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); } };
         }
         public override void Render(DrawingContext context)
         {
