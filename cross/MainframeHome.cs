@@ -126,16 +126,16 @@ namespace CapriDesktop
     }
 
     // The framed glass mainframe window, like Windows' app/MainframeGlass.cs + MainframeGlassHome.cs: the
-    // chamfered panel, header (version, CAPRI, rule, MAINFRAME bar), spine, title row (HOME, – ×), nav,
-    // and the HOME page inside — ID card bound to real cross state, USING row fed by the resources
-    // sampler, TOOLS header with sort dropdown, five chips, tile grid, strip and footer.
+    // spine and chamfered panel, title row (HOME, – ×), nav, and the HOME page inside — ID card bound to
+    // real cross state, USING row fed by the resources sampler, TOOLS header with sort dropdown, five
+    // chips, tile grid, strip and footer.
     internal sealed class GlassHomeSheet : MainframeWindow
     {
-        private const double Wide = 520, Tall = 898, CropX = 12, CropY = 92;
+        private const double Wide = 520, Tall = 860, CropX = 12, CropY = 130;
         private readonly Pet pet;
 
-        // Puts a child at the layout's own coordinates, cropped to the page: the frame's 12 px left
-        // margin and 92 px header band above the MAINFRAME row are dropped, so the page is 520x898.
+        // Puts a child at the layout's own coordinates, cropped to the page: the 12 px left margin and
+        // 130 px header band above the panel are dropped, so the page is 520x860.
         private static T At<T>(Canvas canvas, T control, double x, double y, double width, double height, string name = null) where T : Control
         {
             return Put(canvas, control, x - CropX, y - CropY, width, height, name);
@@ -232,24 +232,16 @@ namespace CapriDesktop
             foreach (Control control in section) control.RenderTransform = move;
         }
 
-        // The frame's chrome, like Windows' DrawHeader + DrawSpine + DrawPanel: the MAINFRAME bar at the
-        // top left, the spine at (0,38) and the chamfered panel at (36,38) with title row, nav and the
-        // HOME page inside, and the grip at the bottom corner — all cropped up by (12,92).
+        // The frame's chrome, like Windows' DrawSpine + DrawPanel: the spine at (12,130) and the chamfered
+        // panel at (48,130) with title row, nav and the HOME page inside — cropped to (12,130).
         private void Chrome()
         {
-            // The ground behind everything: full window, opaque.
-            Put(Page, new GlassGround(), 0, 0, Wide, Tall);
-            // The header: just the MAINFRAME bar and its label; the version, CAPRI title and their rule
-            // are gone per her owner's look for this port.
-            At(Page, new GlassRule(), 12, 94, 44, 12);
-            var bar = At(Page, new GlassCaption { Text = "MAINFRAME", Size = 14, Track = 14 * .12, Font = MainframeTheme.Title, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F05A5E", 1)) }, 68, 92, 200, 16);
-            AutomationProperties.SetName(bar, "MAINFRAME bar");
             // The spine: chamfered left rail with its lines and version mark, at (12,130).
             At(Page, new GlassSpine { Version = typeof(Pet).Assembly.GetName().Version.ToString(3) + "V" }, 12, 130, 30, 860);
             // The panel: chamfered glass bed at (48,130), 484×860.
             At(Page, new GlassPanel(), 48, 130, 484, 860);
-            // The grip ticks at the frame's bottom-right corner, like Windows' DrawGrip.
-            Put(Page, new GlassGrip(), 0, 0, Wide, Tall);
+            var drag = At(Page, new Panel { Background = Brushes.Transparent }, 12, 130, 520, 58);
+            drag.PointerPressed += (_, e) => { if (e.GetCurrentPoint(drag).Properties.IsLeftButtonPressed) { e.Handled = true; Program.Guard(() => BeginMoveDrag(e)); } };
             // The title row inside the panel: HOME at panel+(20, 16+(34-29)/2 = 18.5) and - x at the right.
             var title = At(Page, new GlassCaption { Text = "HOME", Size = 26, Track = 26 * .05, Font = MainframeTheme.Title, Ink = MainframeTheme.GlassInk }, 68, 148.5, 250, 29);
             AutomationProperties.SetName(title, "HOME");
@@ -722,25 +714,6 @@ namespace CapriDesktop
         }
     }
 
-    // The window's resize grip, like Windows' DrawGrip: three diagonal ticks at the bottom-right
-    // corner triangle, rule red dimmed to .7 — she stays decorative until window sizing lands.
-    internal sealed class GlassGrip : Control
-    {
-        public override void Render(DrawingContext context)
-        {
-            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            int look = MainframeTheme.GlassShade;
-            Color ink = MainframeTheme.GlassA("#E84246", .7);
-            if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
-            double w = Bounds.Width, h = Bounds.Height;
-            for (int i = 0; i < 3; i++)
-            {
-                double off = i * 8;
-                context.DrawGeometry(new SolidColorBrush(ink), null, MainframeTheme.Poly(w - 24 + off, h - 2, w - 2 + off, h - 24, w + 1 + off, h - 21, w - 21 + off, h + 1));
-            }
-        }
-    }
-
     // The tile grid's scroll region, like Windows' BeginScroll: a clipped viewport over the rows of
     // tiles, wheel- and drag-scrolled, with the red scrollbar at its right edge.
     internal sealed class GlassGridHost : Decorator
@@ -994,7 +967,7 @@ namespace CapriDesktop
             Color fill = MainframeTheme.GlassA("#28161C", 248 / 255.0), rimInk = MainframeTheme.GlassA("#E84246", 1);
             if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); rimInk = MainframeTheme.MapGlass(rimInk, look); }
             // Poly: (0,0) (462,0) (484,22) (484,336) (476,344) (476,840) (456,860) (0,860) — the panelPath.
-            var shape = MainframeTheme.Poly(0, 0, 462, 0, 484, 22, 484, 336, 476, 344, 476, Math.Min(840, box.Height - 20), Math.Min(456, box.Width - 28), box.Height, 0, box.Height);
+            var shape = MainframeTheme.Poly(0, 0, 462, 0, 484, 22, 484, 840, 456, 860, 0, 860);
             context.DrawGeometry(new SolidColorBrush(fill), null, shape);
             using (context.PushClip(box))
             {
@@ -1003,7 +976,7 @@ namespace CapriDesktop
                 for (double y = 3; y < box.Height; y += 3) context.DrawLine(scanPen, new Point(0, y), new Point(box.Width, y));
             }
             // The rim: Windows' 1.5px outline stroke of the panel path inset .75.
-            var outline = MainframeTheme.Poly(.75, .75, 461.69, .75, 483.25, 22.31, 483.25, 335.69, 475.25, 343.69, 475.25, 839.69, 455.69, 859.25, .75, 859.25);
+            var outline = MainframeTheme.Poly(.75, .75, 461.69, .75, 483.25, 22.31, 483.25, 839.69, 455.69, 859.25, .75, 859.25);
             context.DrawGeometry(null, new Pen(new SolidColorBrush(rimInk), 1.5), outline);
         }
     }
