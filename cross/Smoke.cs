@@ -311,6 +311,22 @@ namespace CapriDesktop
                     for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
                 }
                 checks.Add("PASS glass grid gap: after scrolling, a wheel over the gap between tiles still hits the grid and scrolls it");
+                using (Avalonia.Input.Pointer mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                {
+                    GlassGridHost grid = homeCard.Grid;
+                    grid.SlideTo(0);
+                    for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
+                    Point gap = new Point(110, 100);
+                    Point win = grid.TranslatePoint(gap, homeCard) ?? gap;
+                    grid.RaiseEvent(new PointerWheelEventArgs(grid, mouse, homeCard, win, 0, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None, new Vector(0, -0.3333)));
+                    double justAfter = grid.Offset;
+                    if (justAfter != 0) throw new Exception("A fractional wheel delta snapped the grid to " + justAfter + " instead of gliding from 0.");
+                    for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
+                    if (grid.Offset <= 0) throw new Exception("A fractional wheel delta over the grid did not move it at all: " + grid.Offset + ".");
+                    grid.SlideTo(0);
+                    for (int i = 0; i < 20; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(15); }
+                }
+                checks.Add("PASS glass grid glide: a fractional wheel delta glides from where the grid was instead of snapping to the target");
                 // A tile, a chip, a tab and a keycap each hand their press on to whatever the sheet
                 // subscribes afterwards: none of their own press handlers eats the bubble.
                 using (Avalonia.Input.Pointer mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))

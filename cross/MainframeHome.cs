@@ -779,7 +779,7 @@ namespace CapriDesktop
             target = Math.Max(0, Math.Min(MaxScroll, target - e.Delta.Y * Step));
             double now = Environment.TickCount;
             tween.Value("sc", target, GlideMs, GlassEase.Out, now, GlassKind.Move);
-            Apply(now, Mainframe.Precise(e.Delta));
+            Apply(now, e.IsInertial);
         }
 
         private void Press(PointerPressedEventArgs e)
