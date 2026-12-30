@@ -1223,6 +1223,7 @@ namespace CapriDesktop
         internal static readonly GlassCurve Out = new GlassCurve(.33, 1, .68, 1);
         internal static readonly GlassCurve In = new GlassCurve(.11, 0, .5, 0);
         internal static readonly GlassCurve Back = new GlassCurve(.34, 1.56, .64, 1);
+        internal static readonly GlassCurve Snap = new GlassCurve(.3, 1.32, .55, 1);
         internal static readonly GlassCurve Linear = new GlassCurve(0, 0, 1, 1);
     }
 
@@ -1827,14 +1828,29 @@ namespace CapriDesktop
     {
         internal string Icon, Text;
         internal bool On;
+        private bool held;
+        private double popAt = double.NegativeInfinity;
+        private bool popPending;
         private readonly GlassTween tween;
         public GlassTab()
         {
             tween = new GlassTween(InvalidateVisual);
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); } };
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); held = true; tween.Value("press", 1, 60, GlassEase.Out, Environment.TickCount, GlassKind.Move); InvalidateVisual(); } };
+            PointerReleased += (_, _) => { held = false; tween.Value("press", 0, 60, GlassEase.Out, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+        }
+        internal bool Picked
+        {
+            get { return On; }
+            set
+            {
+                if (On == value) return;
+                On = value;
+                if (value) { popAt = Environment.TickCount; popPending = true; }
+                InvalidateVisual();
+            }
         }
         public override void Render(DrawingContext context)
         {
@@ -1842,11 +1858,23 @@ namespace CapriDesktop
             if (box.Width <= 0 || box.Height <= 0) return;
             double now = Environment.TickCount;
             double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now);
+            double lift = MainframeTheme.Motion == GlassMotionMode.Full ? -2 * tween.Value("lift", IsPointerOver ? 1 : 0, 240, GlassEase.Back, now, GlassKind.Move) : 0;
+            double press = tween.Value("press", held ? 1 : 0, 60, GlassEase.Out, now, GlassKind.Move);
+            double pop = 1;
+            if (popAt != double.NegativeInfinity)
+            {
+                pop = popPending ? tween.Play("pop", 320, GlassEase.Back, now, GlassKind.Move) : tween.Value("pop", 1, 320, GlassEase.Back, Math.Max(now, popAt), GlassKind.Move);
+                popPending = false;
+                if (pop >= 1) popAt = double.NegativeInfinity;
+            }
             Color ink = On ? MainframeTheme.GlassCyanAsColor() : hover > .5 ? MainframeTheme.GlassA("#FF9C96", 1) : MainframeTheme.GlassRedAsColor();
             int look = MainframeTheme.GlassShade;
             if (look > 0) ink = MainframeTheme.MapGlass(ink, look);
             var iconBox = new Rect((box.Width - 20) / 2, 8, 20, 20);
-            GlassIcons.Draw(context, Icon, iconBox, new SolidColorBrush(ink));
+            double scale = (pop < 1 ? .6 + .4 * pop : 1) * (1 - .1 * press);
+            double cx0 = iconBox.X + 10, cy0 = iconBox.Y + 10 + lift + press;
+            using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(cx0 - cx0 * scale, cy0 - cy0 * scale)))
+                GlassIcons.Draw(context, Icon, iconBox, new SolidColorBrush(ink));
             MainframeTheme.TrackedText(context, Text, new Rect(0, box.Height - 20, box.Width, 12), new SolidColorBrush(ink), 12, MainframeTheme.Label, 12 * .16, FontWeight.Bold, TextAlignment.Center);
             if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), new Rect(1, 1, box.Width - 2, box.Height - 2));
         }

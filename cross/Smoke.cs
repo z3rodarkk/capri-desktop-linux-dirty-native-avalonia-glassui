@@ -385,6 +385,23 @@ namespace CapriDesktop
                     if (homeCard.Tab != 0) throw new Exception("A modified Q or E moved the tab: tab " + homeCard.Tab + ".");
                 }
                 checks.Add("PASS glass nav keys: plain Q and E cycle HOME, CALLS, MODS and SETTINGS both ways with wrap, and a modified key leaves the tab alone");
+                {
+                    GlassNavRule nav = homeCard.NavBar;
+                    if (nav == null) throw new Exception("The glass HOME sheet lost its nav underline.");
+                    if (Math.Abs(nav.Target - (106 + 16 - 12)) > .001) throw new Exception("The underline did not start under HOME: " + nav.Target + ".");
+                    homeCard.ShowTab(2);
+                    if (Math.Abs(nav.Target - (106 + 2 * 92 + 16 - 12)) > .001) throw new Exception("The underline did not target the MODS slot: " + nav.Target + ".");
+                    if (!nav.Moving) throw new Exception("The underline did not start moving to MODS.");
+                    double from = nav.X;
+                    for (int i = 0; i < 30; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+                    if (nav.Moving) throw new Exception("The underline never settled under MODS.");
+                    if (Math.Abs(nav.X - nav.Target) > .001) throw new Exception("The underline settled at " + nav.X + ", not " + nav.Target + ".");
+                    if (Math.Abs(from - nav.Target) < 1) throw new Exception("The underline did not travel from HOME: started at " + from + " and ended at " + nav.Target + ".");
+                    homeCard.ShowTab(0);
+                    for (int i = 0; i < 30; i++) { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+                    if (nav.Moving || Math.Abs(nav.X - (106 + 16 - 12)) > .001) throw new Exception("The underline did not return under HOME: " + nav.X + ".");
+                }
+                checks.Add("PASS glass nav slide: the cyan underline snaps to the picked tab's slot over NavSnapMs and settles with its timer stopped");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);

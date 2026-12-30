@@ -284,6 +284,7 @@ namespace CapriDesktop
             }
             // One cyan bar, under the picked tab (Windows: NavX + 16, width 54, blurred glow).
             navRule = At(Page, new GlassNavRule(), 106 + 16, 246, 54, 2);
+            navRule.Target = 106 + 16 - CropX;
             // The ruler: 24px vertical ticks then a solid line, like Windows' ruler gradient.
             At(Page, new GlassRuler(), 68, 252, 438, 5);
         }
@@ -566,6 +567,7 @@ namespace CapriDesktop
 
         // The picked tab; HOME is the only glass page so far, the other three open her legacy page.
         internal int Tab { get { return tabIndex; } }
+        internal GlassNavRule NavBar { get { return navRule; } }
         internal void ShowTab(int index)
         {
             index = ((index % 4) + 4) % 4;
@@ -575,8 +577,8 @@ namespace CapriDesktop
         private void Pick(int index)
         {
             tabIndex = index;
-            for (int i = 0; i < tabs.Length; i++) if (tabs[i] != null) { tabs[i].On = i == index; tabs[i].InvalidateVisual(); }
-            if (navRule != null) { Canvas.SetLeft(navRule, 106 + index * 92 + 16 - CropX); navRule.InvalidateVisual(); }
+            for (int i = 0; i < tabs.Length; i++) if (tabs[i] != null) tabs[i].Picked = i == index;
+            if (navRule != null) navRule.Slide(106 + index * 92 + 16 - CropX);
         }
 
         // Q and E cycle the tabs, like Windows' Handle2: plain keys only, and never while a text box
@@ -1002,9 +1004,39 @@ namespace CapriDesktop
         }
     }
 
-    // The nav bar's cyan marker under the picked tab.
+    // The nav bar's cyan marker under the picked tab: it snaps to the picked tab's x on
+    // Windows' NavSnapMs (300 ms) overshoot curve.
     internal sealed class GlassNavRule : Control
     {
+        private double from, target, at = double.NegativeInfinity;
+        private readonly GlassTween tween;
+        public GlassNavRule() { tween = new GlassTween(Step); }
+        internal double Target { get { return target; } set { if (at == double.NegativeInfinity) { Canvas.SetLeft(this, value); target = value; from = value; } } }
+        internal double X
+        {
+            get
+            {
+                if (at == double.NegativeInfinity) return target;
+                double k = tween.Value("nav", 1, 300, GlassEase.Snap, Math.Max(Environment.TickCount, at), GlassKind.Move);
+                if (k >= 1) { at = double.NegativeInfinity; return target; }
+                return from + (target - from) * k;
+            }
+        }
+        internal bool Moving { get { return at != double.NegativeInfinity && Environment.TickCount < at + 300; } }
+        internal void Slide(double x)
+        {
+            if (x == target && at == double.NegativeInfinity) return;
+            from = X;
+            target = x; at = Environment.TickCount;
+            tween.Play("nav", 300, GlassEase.Snap, at, GlassKind.Move);
+            Step();
+        }
+        private void Step()
+        {
+            double x = X;
+            if (Math.Abs(x - Canvas.GetLeft(this)) > .01) Canvas.SetLeft(this, x);
+            InvalidateVisual();
+        }
         public override void Render(DrawingContext context)
         {
             if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
