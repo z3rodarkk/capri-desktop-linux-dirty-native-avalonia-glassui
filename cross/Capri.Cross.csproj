@@ -134,6 +134,7 @@
     <EmbeddedResource Include="../assets/icon-tray.png" LogicalName="Capri.Icon.png" />
     <EmbeddedResource Include="../assets/words/*.txt" LogicalName="Capri.Words.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/cursor.png" LogicalName="Capri.Cursor.png" />
+    <EmbeddedResource Include="../assets/holocall/idle.png" LogicalName="Capri.Holocall.idle.png" />
     <AvaloniaResource Include="../assets/fonts/CapriMainframe-Bold.ttf" Link="Assets/CapriMainframe-Bold.ttf" />
     <AvaloniaResource Include="../assets/fonts/ShareTechMono-Regular.ttf" Link="Assets/ShareTechMono-Regular.ttf" />
     <AvaloniaResource Include="../assets/fonts/Rajdhani-*.ttf" Link="Assets/%(Filename)%(Extension)" />

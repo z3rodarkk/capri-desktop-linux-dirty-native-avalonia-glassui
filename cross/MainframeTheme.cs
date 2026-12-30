@@ -773,6 +773,15 @@ namespace CapriDesktop
             internal static readonly GlassFont Badge = new GlassFont(Label, 10, .16, 10, false);
             internal static readonly GlassFont TileName = new GlassFont(Label, 10.5, .08, 12.075, true);
             internal static readonly GlassFont TileTag = new GlassFont(Label, 10, .16, 10, true);
+            internal static readonly GlassFont CallsHead = new GlassFont(Label, 22, .08, 28, true);
+            internal static readonly GlassFont CallsCount = new GlassFont(Label, 15, 0, 19, false);
+            internal static readonly GlassFont CallsRow = new GlassFont(Label, 13, .08, 13.65, false);
+            internal static readonly GlassFont CallsTip = new GlassFont(Label, 11, .1, 11, false);
+            internal static readonly GlassFont CallsLive = new GlassFont(Label, 11, .18, 11, false);
+            internal static readonly GlassFont CallsSub = new GlassFont(Semi, 11, .18, 12.1, true);
+            internal static readonly GlassFont CallsCheck = new GlassFont(Label, 13, .12, 13, false);
+            internal static readonly GlassFont CallsCta = new GlassFont(Label, 16, .16, 16, false);
+            internal static readonly GlassFont CallsKey = new GlassFont(Label, 11, .06, 11, false);
         }
 
         // The Windows text engine, like GlassGpu.FormatFor + GlassTyper: shaped glyphs with a letter
@@ -866,13 +875,12 @@ namespace CapriDesktop
             // between the glyphs already taken counts, like the shaped advances Windows measures.
             internal static int Fit(string text, double width, GlassFont font)
             {
-                int take = 0; double w = 0;
-                double gap = font.Spacing * font.Size;
-                for (int i = 0; i < text.Length; i++)
+                int lo = 1, hi = text.Length, take = 0;
+                while (lo <= hi)
                 {
-                    double cw = Measure(text.Substring(i, 1), font);
-                    if (w + cw > width) break;
-                    w += cw + gap; take = i + 1;
+                    int mid = (lo + hi) / 2;
+                    if (Measure(text.Substring(0, mid), font) <= width) { take = mid; lo = mid + 1; }
+                    else hi = mid - 1;
                 }
                 if (take < text.Length)
                 {

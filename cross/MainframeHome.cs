@@ -163,8 +163,10 @@ namespace CapriDesktop
         private readonly DispatcherTimer sampleClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
         private readonly ResourceSampler sampler = new ResourceSampler();
         private bool sampling, closed, sampled, risen;
-        private readonly List<Control> cardSection = new List<Control>(), usingSection = new List<Control>(), toolsSection = new List<Control>();
+        private readonly List<Control> cardSection = new List<Control>(), usingSection = new List<Control>(), toolsSection = new List<Control>(), homeContent = new List<Control>();
         private readonly GlassTween rise;
+        private GlassCaption titleCaption;
+        private GlassCallsPage calls;
 
         internal GlassHomeSheet(Pet owner) : base("Mainframe")
         {
@@ -182,6 +184,9 @@ namespace CapriDesktop
             Kofi();
             Footer();
             Sections();
+            calls = At(Page, new GlassCallsPage(), 68, 270, 438, 704, "CALLS page");
+            calls.Changed += delegate { if (Program.Smoke != null) calls.InvalidateVisual(); };
+            calls.IsVisible = false;
             sampleClock.Tick += delegate { Program.Guard(Sample); };
             AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) Program.Guard(() => { if (CycleKeys(e)) e.Handled = true; }); }, RoutingStrategies.Tunnel);
             // The first read is synchronous so the USING numbers are there the moment she shows.
@@ -197,11 +202,20 @@ namespace CapriDesktop
         {
             foreach (Control control in Page.Children)
             {
+                if (control == calls) continue;
                 double y = Canvas.GetTop(control) + CropY;
                 if (y >= 270 && y < 401.9) cardSection.Add(control);
                 else if (y >= 401.9 && y < 443.4) usingSection.Add(control);
                 else if (y >= 443.4 && y < 530.4 + 246) toolsSection.Add(control);
+                if (y >= 270 && y < 1000) homeContent.Add(control);
             }
+        }
+        private void ShowHome(bool home)
+        {
+            foreach (Control control in homeContent) control.IsVisible = home;
+            if (calls != null) calls.IsVisible = !home;
+            if (titleCaption != null) { titleCaption.Text = home ? "HOME" : "CALLS"; AutomationProperties.SetName(titleCaption, titleCaption.Text); }
+            if (titlePill != null) titlePill.IsVisible = home;
         }
 
         // The card rise, like Windows' home.rise: each section slides up 18 px and fades in, the card
@@ -245,6 +259,7 @@ namespace CapriDesktop
             // The title row inside the panel: HOME at panel+(20, 16+(34-29)/2 = 18.5) and - x at the right.
             var title = At(Page, new GlassCaption { Text = "HOME", Size = 26, Track = 26 * .05, Font = MainframeTheme.Title, Ink = MainframeTheme.GlassInk }, 68, 148.5, 250, 29);
             AutomationProperties.SetName(title, "HOME");
+            titleCaption = title;
             // The points pill beside the title, like Windows' DrawTitle (TitleBox 284,21 → panel-local = 332,151).
             titlePill = new GlassPill { Number = "0", Home = false, Dot = true };
             At(Page, titlePill, 332, 151, 100, 24);
@@ -572,6 +587,8 @@ namespace CapriDesktop
             tabIndex = index;
             for (int i = 0; i < tabs.Length; i++) if (tabs[i] != null) tabs[i].Picked = i == index;
             if (navRule != null) navRule.Slide(106 + index * 92 + 16 - CropX);
+            ShowHome(index != 1);
+            if (calls != null) { if (index == 1) calls.Enter(Environment.TickCount); else calls.Leave(); }
         }
 
         // Q and E cycle the tabs, like Windows' Handle2: plain keys only, and never while a text box
@@ -579,11 +596,19 @@ namespace CapriDesktop
         private bool CycleKeys(KeyEventArgs e)
         {
             if (e.KeyModifiers != KeyModifiers.None) return false;
-            if (e.Key != Key.Q && e.Key != Key.E) return false;
             if (FocusManager?.GetFocusedElement() is TextBox) return false;
-            ShowTab(tabIndex + (e.Key == Key.E ? 1 : -1));
-            return true;
+            if (e.Key == Key.Q || e.Key == Key.E) { ShowTab(tabIndex + (e.Key == Key.E ? 1 : -1)); return true; }
+            return tabIndex == 1 && CallsKey(e.Key);
         }
+        private bool CallsKey(Key key)
+        {
+            if (calls == null) return false;
+            int at = key >= Key.D1 && key <= Key.D5 ? key - Key.D1 : key >= Key.NumPad1 && key <= Key.NumPad5 ? key - Key.NumPad1 : -1;
+            if (at >= 0) { calls.Pick(at); return true; }
+            if (key == Key.F) { calls.Run(); return true; }
+            return false;
+        }
+        internal GlassCallsPage Calls { get { return calls; } }
 
         // Puts her live state on the card and the title pill, like the old GlassHomeSheet's Sync.
         internal void Sync()

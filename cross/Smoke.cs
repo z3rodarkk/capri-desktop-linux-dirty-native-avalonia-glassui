@@ -176,6 +176,10 @@ namespace CapriDesktop
                     sheet.Opacity = 0; sheet.Position = new PixelPoint(-10000, -10000);
                     sheet.Show();
                     sheet.SavePicture(Path.Combine(folder, "home.png"));
+                    sheet.ShowTab(1);
+                    sheet.Calls.Settle();
+                    sheet.UpdateLayout();
+                    sheet.SavePicture(Path.Combine(folder, "calls.png"));
                     sheet.Close();
                     // The old Neon settings too, at 100%: simple, then advanced.
                     pet.OpenMainframe();
@@ -433,6 +437,51 @@ namespace CapriDesktop
                     if (homeCard.TabAt(0).Alert != unseen) throw new Exception("The HOME tab's status dot disagreed with her unseen MAX reward state.");
                 }
                 checks.Add("PASS glass nav status: a nav tab's unseen dot draws in the icon corner and follows her MAX reward state");
+                {
+                    GlassCallsPage calls = homeCard.Calls;
+                    if (calls == null || calls.Width != 438 || calls.Height != 704) throw new Exception("The glass CALLS page is missing or sized wrong.");
+                    if (calls.Picked != 0 || !calls.PortraitLive || calls.PortraitStatus != "IN CALL · SQUAD VC" || calls.PortraitClock != "04:27" || calls.CtaText != "END HOLOCALL" || !calls.CallModeOn || calls.VoiceMicOn)
+                        throw new Exception("The glass CALLS page did not start in the holocall state: " + calls.Picked + " / " + calls.PortraitStatus + " / " + calls.PortraitClock + " / " + calls.CtaText);
+                    homeCard.ShowTab(1);
+                    if (!calls.IsVisible || !calls.Ticking) throw new Exception("Opening the CALLS tab did not enter the page.");
+                    for (int i = 0; i < 5; i++) if (Canvas.GetLeft(calls.RowAt(i)) != 0 || Canvas.GetTop(calls.RowAt(i)) != 274 + i * 52) throw new Exception("The glass CALLS row " + i + " is misplaced.");
+                    if (Canvas.GetTop(calls.Cta) != 542 || Canvas.GetTop(calls.CheckAt(0)) != 622.1 || Canvas.GetLeft(calls.CheckAt(1)) != 171) throw new Exception("The glass CALLS CTA or checks are misplaced.");
+                    calls.Pick(-1); calls.Pick(5);
+                    if (calls.Picked != 0) throw new Exception("A bad CALLS mode index moved the choice.");
+                    homeCard.Strike(Key.D3);
+                    if (calls.Picked != 2 || calls.CtaText != "TURN ON CAPRI CAMERA") throw new Exception("D3 did not pick CAPRI Camera: " + calls.Picked + " / " + calls.CtaText);
+                    homeCard.Strike(Key.NumPad5);
+                    if (calls.Picked != 4 || calls.CtaText != "PAIR A PHONE") throw new Exception("NumPad5 did not pick Phone: " + calls.Picked + " / " + calls.CtaText);
+                    calls.Pick(0);
+                    homeCard.Strike(Key.F);
+                    if (calls.RunCount != 1 || calls.CtaText != "START HOLOCALL" || calls.PortraitLive) throw new Exception("F did not end the holocall or update the CTA: " + calls.RunCount + " / " + calls.CtaText);
+                    calls.Run();
+                    if (calls.CtaText != "END HOLOCALL" || !calls.PortraitLive) throw new Exception("Running CALLS again did not start the holocall.");
+                    using (var mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                    {
+                        calls.CheckAt(0).RaiseEvent(LeftPress(calls.CheckAt(0), mouse));
+                        calls.CheckAt(1).RaiseEvent(LeftPress(calls.CheckAt(1), mouse));
+                        calls.Cta.RaiseEvent(LeftPress(calls.Cta, mouse));
+                    }
+                    if (calls.CallModeOn || !calls.VoiceMicOn || calls.RunCount != 3) throw new Exception("The CALLS checks or CTA click did not toggle/run: " + calls.CallModeOn + " / " + calls.VoiceMicOn + " / " + calls.RunCount);
+                    calls.Flip(true); calls.Flip(false);
+                    if (!calls.CallModeOn || calls.VoiceMicOn) throw new Exception("The CALLS checks did not toggle back.");
+                    var portraitPage = new GlassCallsPage();
+                    portraitPage.Settle();
+                    portraitPage.Measure(new Size(438, 704)); portraitPage.Arrange(new Rect(0, 0, 438, 704));
+                    using (var shot = new RenderTargetBitmap(new PixelSize(438, 704), new Vector(96, 96)))
+                    {
+                        shot.Render(portraitPage);
+                        int lit = MainframeTheme.CountLit(shot, new PixelRect(0, 0, 438, 220), 3);
+                        if (lit < 1200) throw new Exception("The glass CALLS portrait drew only " + lit + " lit pixels.");
+                    }
+                    if (portraitPage.Ticking) throw new Exception("A settled glass CALLS page left its timer running.");
+                    calls.Settle();
+                    if (calls.Ticking) throw new Exception("Settling the glass CALLS page left its timer running.");
+                    homeCard.ShowTab(0);
+                    if (calls.IsVisible || calls.Ticking) throw new Exception("Leaving CALLS did not hide it and stop its timer.");
+                }
+                checks.Add("PASS glass calls: mock state, rows/checks/CTA layout, D1-D5/F keys, out-of-range pick, run/flip toggles, portrait render and settle timer all match");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);
