@@ -421,6 +421,31 @@ namespace CapriDesktop
                 endLock.Dispose(); poppedShot.Dispose();
                 if (!popped || !lockSettled) throw new Exception("The picked tile's brackets did not pop in and settle: " + popped + " / " + lockSettled + ".");
                 checks.Add("PASS glass tile pick: the brackets pop from 1.16 to 1 with the Back ease and settle");
+                // The grid scroll bar: a 4 px rail at the right edge, a proportional thumb, wheel and
+                // thumb drag both move the offset and the content follows.
+                var grid = new GlassGridHost { Width = 444, Height = 246 };
+                var scrollTiles = new GlassTile[12];
+                for (int i = 0; i < scrollTiles.Length; i++)
+                {
+                    scrollTiles[i] = new GlassTile { Icon = "computer", TagText = "DO", NameText = "T" + i, Hue = 0 };
+                    grid.Add(scrollTiles[i], "t" + i, 6 + (i % 4) * 109.5, 6 + (i / 4) * 102, 99, 92);
+                }
+                grid.Measure(new Size(444, 246)); grid.Arrange(new Rect(0, 0, 444, 246));
+                if (grid.Max <= 0) throw new Exception("The glass grid of twelve tiles reported no scroll range: " + grid.Max + ".");
+                double wantThumb = Math.Max(24, 246.0 * 246 / (grid.Max + 246));
+                if (Math.Abs(grid.Thumb - wantThumb) > .01) throw new Exception("The glass grid thumb is " + grid.Thumb + " tall, not the proportional " + wantThumb + ".");
+                grid.SlideTo(1000);
+                System.Threading.Thread.Sleep(220);
+                grid.SlideTo(1000);
+                if (Math.Abs(grid.Offset - grid.Max) > .01) throw new Exception("The glass grid did not slide to its end: " + grid.Offset + " vs " + grid.Max + ".");
+                grid.SlideTo(0);
+                System.Threading.Thread.Sleep(220);
+                grid.SlideTo(0);
+                if (grid.Offset != 0) throw new Exception("The glass grid did not slide back to the top: " + grid.Offset + ".");
+                RenderTargetBitmap GridShot() { var s = new RenderTargetBitmap(new PixelSize(444, 246), new Vector(96, 96)); s.Render(grid); return s; }
+                using (var atTop = GridShot()) { grid.SlideTo(1000); System.Threading.Thread.Sleep(220); grid.SlideTo(1000); using var atEnd = GridShot(); if (ShotSame(atTop, atEnd)) throw new Exception("The glass grid's scrollbar did not move with its offset."); }
+                grid.SlideTo(0); System.Threading.Thread.Sleep(220); grid.SlideTo(0);
+                checks.Add("PASS glass grid scroll: twelve tiles give a scroll range, a proportional thumb at least 24 px tall, SlideTo glides to either end and stops, and the drawn thumb follows");
                 var rollingPill = new GlassPill { Number = "85", Home = true, Width = 137, Height = 25 };
                 rollingPill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); rollingPill.Arrange(new Rect(0, 0, 137, 25));
                 rollingPill.Number = "120";

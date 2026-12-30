@@ -724,35 +724,106 @@ namespace CapriDesktop
     // tiles, wheel- and drag-scrolled, with the red scrollbar at its right edge.
     internal sealed class GlassGridHost : Decorator
     {
+        private const double RailW = 4, GrabW = 12, Step = 54, GlideMs = 140;
         private readonly Canvas inner = new Canvas();
         private readonly List<GlassTile> tiles = new List<GlassTile>();
         private readonly List<string> ids = new List<string>();
-        private double offset, contentHeight, viewHeight;
+        private readonly GlassTween tween;
+        private double offset, target, contentHeight, viewHeight;
+        private bool dragging;
+        private double dragStart, dragFrom;
         internal int Tiles { get { return tiles.Count; } }
+        internal double Offset { get { return offset; } }
+        internal double Max { get { return MaxScroll; } }
+        internal double Thumb { get { return ThumbHeight; } }
 
         public GlassGridHost()
         {
             ClipToBounds = true;
             inner.Background = Brushes.Transparent;
             Child = inner;
-            PointerWheelChanged += (_, e) =>
-            {
-                e.Handled = true;
-                offset = Math.Max(0, Math.Min(MaxScroll, offset - e.Delta.Y * 36));
-                inner.RenderTransform = new TranslateTransform(0, -offset);
-                InvalidateVisual();
-            };
+            tween = new GlassTween(() => Apply(Environment.TickCount));
+            AddHandler(PointerPressedEvent, (_, e) => Press(e), RoutingStrategies.Tunnel);
+            AddHandler(PointerMovedEvent, (_, e) => Move(e), RoutingStrategies.Tunnel);
+            AddHandler(PointerReleasedEvent, (_, e) => Release(e), RoutingStrategies.Tunnel);
+            AddHandler(PointerWheelChangedEvent, (_, e) => Wheel(e), RoutingStrategies.Bubble, true);
         }
 
         private double MaxScroll { get { return Math.Max(0, contentHeight - viewHeight); } }
+        private double ThumbHeight { get { return MaxScroll <= 0 ? 0 : Math.Max(24, viewHeight * viewHeight / contentHeight); } }
+        private double RailX { get { return Bounds.Width - RailW; } }
+        private double ThumbY { get { return MaxScroll <= 0 ? 0 : offset / MaxScroll * (viewHeight - ThumbHeight); } }
+        private bool InGrab(Point p) { return p.X >= RailX - (GrabW - RailW) && p.Y >= 0 && p.Y <= viewHeight; }
+
+        internal void SlideTo(double y)
+        {
+            target = Math.Max(0, Math.Min(MaxScroll, y));
+            tween.Value("sc", target, GlideMs, GlassEase.Out, Environment.TickCount, GlassKind.Move);
+            Apply(Environment.TickCount);
+        }
+
+        private void Apply(double now, bool snap = false)
+        {
+            offset = snap ? target : Math.Max(0, Math.Min(MaxScroll, tween.Value("sc", target, GlideMs, GlassEase.Out, now, GlassKind.Move)));
+            inner.RenderTransform = new TranslateTransform(0, -offset);
+            InvalidateVisual();
+        }
+
+        private void Wheel(PointerWheelEventArgs e)
+        {
+            e.Handled = true;
+            if (MaxScroll <= 0) return;
+            target = Math.Max(0, Math.Min(MaxScroll, target - e.Delta.Y * Step));
+            double now = Environment.TickCount;
+            tween.Value("sc", target, GlideMs, GlassEase.Out, now, GlassKind.Move);
+            Apply(now, Mainframe.Precise(e.Delta));
+        }
+
+        private void Press(PointerPressedEventArgs e)
+        {
+            if (MaxScroll <= 0 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            Point p = e.GetPosition(this);
+            if (!InGrab(p)) return;
+            double th = ThumbHeight;
+            if (p.Y >= ThumbY && p.Y <= ThumbY + th) { dragStart = target; dragFrom = p.Y; }
+            else
+            {
+                double at = Math.Max(0, Math.Min(MaxScroll, (p.Y - th / 2) / Math.Max(1, viewHeight - th) * MaxScroll));
+                dragStart = at; dragFrom = p.Y;
+                SlideTo(at);
+            }
+            dragging = true;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+        }
+
+        private void Move(PointerEventArgs e)
+        {
+            if (!dragging) return;
+            double th = ThumbHeight, span = Math.Max(1, viewHeight - th);
+            target = Math.Max(0, Math.Min(MaxScroll, dragStart + (e.GetPosition(this).Y - dragFrom) / span * MaxScroll));
+            tween.Value("sc", target, GlideMs, GlassEase.Out, Environment.TickCount, GlassKind.Move);
+            Apply(Environment.TickCount);
+        }
+
+        private void Release(PointerReleasedEventArgs e)
+        {
+            if (!dragging) return;
+            dragging = false;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        }
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { dragging = false; base.OnPointerCaptureLost(e); }
 
         internal void Clear()
         {
             tiles.Clear();
             ids.Clear();
             inner.Children.Clear();
-            offset = 0;
+            offset = target = 0;
             inner.RenderTransform = new TranslateTransform(0, 0);
+            contentHeight = 0;
         }
 
         internal void Add(GlassTile tile, string id, double x, double y, double w, double h)
@@ -771,10 +842,29 @@ namespace CapriDesktop
             for (int i = 0; i < tiles.Count; i++)
             {
                 bool on = ids[i] == id;
-                if (on && !tiles[i].Picked) tiles[i].Sweep();
+                if (on && !tiles[i].Picked) { tiles[i].Lock(); tiles[i].Sweep(); }
                 tiles[i].Picked = on;
+                if (on && MaxScroll > 0)
+                {
+                    double y = Canvas.GetTop(tiles[i]), h = tiles[i].Height;
+                    if (y < target) SlideTo(y);
+                    else if (y + h > target + viewHeight) SlideTo(y + h - viewHeight);
+                }
             }
             InvalidateVisual();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (MaxScroll > 0)
+            {
+                double page = Math.Max(102, viewHeight - 8);
+                if (e.Key == Key.PageDown) { SlideTo(target + page); e.Handled = true; return; }
+                if (e.Key == Key.PageUp) { SlideTo(target - page); e.Handled = true; return; }
+                if (e.Key == Key.Home) { SlideTo(0); e.Handled = true; return; }
+                if (e.Key == Key.End) { SlideTo(MaxScroll); e.Handled = true; return; }
+            }
+            base.OnKeyDown(e);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
@@ -791,12 +881,9 @@ namespace CapriDesktop
                 int look = MainframeTheme.GlassShade;
                 Color rail = MainframeTheme.GlassA("#FF5F58", .25), thumb = MainframeTheme.GlassRedAsColor();
                 if (look > 0) { rail = MainframeTheme.MapGlass(rail, look); thumb = MainframeTheme.MapGlass(thumb, look); }
-                double railX = Bounds.Width - 4;
-                context.FillRectangle(new SolidColorBrush(rail), new Rect(railX, 0, 4, Bounds.Height));
-                double k = viewHeight / contentHeight;
-                double thumbH = Math.Max(24, Bounds.Height * k);
-                double thumbY = MaxScroll <= 0 ? 0 : offset / MaxScroll * (Bounds.Height - thumbH);
-                context.FillRectangle(new SolidColorBrush(thumb), new Rect(railX, thumbY, 4, thumbH));
+                double railX = RailX;
+                context.FillRectangle(new SolidColorBrush(rail), new Rect(railX, 0, RailW, Bounds.Height));
+                context.FillRectangle(new SolidColorBrush(thumb), new Rect(railX, ThumbY, RailW, ThumbHeight));
             }
             base.Render(context);
         }
