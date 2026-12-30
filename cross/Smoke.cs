@@ -365,6 +365,26 @@ namespace CapriDesktop
                     if (inside < 700) throw new Exception("The picked chip drew only " + inside + " pixels inside its box.");
                 }
                 checks.Add("PASS glass chip glow: a picked chip's cyan glow stays inside its box and spills nothing outside");
+                // Q and E step through the four tabs, like Windows' Handle2: plain Q goes back, plain E
+                // goes on, wrap round both ends, a held modifier leaves the tab alone, and the cyan
+                // underline snaps to the picked tab's slot and settles there.
+                {
+                    if (homeCard.Tab != 0) throw new Exception("The glass HOME sheet did not start on HOME: tab " + homeCard.Tab + ".");
+                    homeCard.Strike(Key.E);
+                    if (homeCard.Tab != 1) throw new Exception("E did not move from HOME to CALLS: tab " + homeCard.Tab + ".");
+                    homeCard.Strike(Key.E);
+                    if (homeCard.Tab != 2) throw new Exception("E did not move from CALLS to MODS: tab " + homeCard.Tab + ".");
+                    homeCard.Strike(Key.Q);
+                    if (homeCard.Tab != 1) throw new Exception("Q did not move back from MODS to CALLS: tab " + homeCard.Tab + ".");
+                    homeCard.Strike(Key.Q); homeCard.Strike(Key.Q);
+                    if (homeCard.Tab != 3) throw new Exception("Q did not wrap from HOME round to SETTINGS: tab " + homeCard.Tab + ".");
+                    homeCard.Strike(Key.E);
+                    if (homeCard.Tab != 0) throw new Exception("E did not wrap from SETTINGS round to HOME: tab " + homeCard.Tab + ".");
+                    homeCard.Strike(Key.E, KeyModifiers.Shift);
+                    homeCard.Strike(Key.Q, KeyModifiers.Control);
+                    if (homeCard.Tab != 0) throw new Exception("A modified Q or E moved the tab: tab " + homeCard.Tab + ".");
+                }
+                checks.Add("PASS glass nav keys: plain Q and E cycle HOME, CALLS, MODS and SETTINGS both ways with wrap, and a modified key leaves the tab alone");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);

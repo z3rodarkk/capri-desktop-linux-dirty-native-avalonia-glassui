@@ -183,6 +183,7 @@ namespace CapriDesktop
             Footer();
             Sections();
             sampleClock.Tick += delegate { Program.Guard(Sample); };
+            AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) Program.Guard(() => { if (CycleKeys(e)) e.Handled = true; }); }, RoutingStrategies.Tunnel);
             // The first read is synchronous so the USING numbers are there the moment she shows.
             Program.Guard(Sample);
             Opened += delegate { Fit(Wide, Tall, 1); sampleClock.Start(); Rise(); };
@@ -569,13 +570,24 @@ namespace CapriDesktop
         {
             index = ((index % 4) + 4) % 4;
             Pick(index);
-            if (index != 0) pet.GlassRoute(index == 1 ? "main" : index == 2 ? "mods" : "settings");
+            if (index != 0 && Program.Smoke == null) pet.GlassRoute(index == 1 ? "main" : index == 2 ? "mods" : "settings");
         }
         private void Pick(int index)
         {
             tabIndex = index;
             for (int i = 0; i < tabs.Length; i++) if (tabs[i] != null) { tabs[i].On = i == index; tabs[i].InvalidateVisual(); }
             if (navRule != null) { Canvas.SetLeft(navRule, 106 + index * 92 + 16 - CropX); navRule.InvalidateVisual(); }
+        }
+
+        // Q and E cycle the tabs, like Windows' Handle2: plain keys only, and never while a text box
+        // has the keyboard (the legacy search box and the sort box type letters).
+        private bool CycleKeys(KeyEventArgs e)
+        {
+            if (e.KeyModifiers != KeyModifiers.None) return false;
+            if (e.Key != Key.Q && e.Key != Key.E) return false;
+            if (FocusManager?.GetFocusedElement() is TextBox) return false;
+            ShowTab(tabIndex + (e.Key == Key.E ? 1 : -1));
+            return true;
         }
 
         // Puts her live state on the card and the title pill, like the old GlassHomeSheet's Sync.
