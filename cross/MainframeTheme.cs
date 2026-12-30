@@ -1828,6 +1828,7 @@ namespace CapriDesktop
     {
         internal string Icon, Text;
         internal bool On;
+        internal bool Alert;
         private bool held;
         private double popAt = double.NegativeInfinity;
         private bool popPending;
@@ -1875,6 +1876,28 @@ namespace CapriDesktop
             double cx0 = iconBox.X + 10, cy0 = iconBox.Y + 10 + lift + press;
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(cx0 - cx0 * scale, cy0 - cy0 * scale)))
                 GlassIcons.Draw(context, Icon, iconBox, new SolidColorBrush(ink));
+            if (Alert)
+            {
+                // The unseen status dot: a cyan diamond in the icon's top-right corner with three
+                // soft halo diamonds behind it, like the title pill's glow dot.
+                Color glow = MainframeTheme.GlassA("#5EF0F6", .35);
+                if (look > 0) glow = MainframeTheme.MapGlass(glow, look);
+                double cx = iconBox.Right - 1, cy = iconBox.Y + 1;
+                foreach (double r in new[] { 5.5, 4.2, 2.9 })
+                {
+                    var halo = new StreamGeometry();
+                    using (var stream = halo.Open())
+                    {
+                        stream.BeginFigure(new Point(cx, cy - r), true);
+                        stream.LineTo(new Point(cx + r, cy));
+                        stream.LineTo(new Point(cx, cy + r));
+                        stream.LineTo(new Point(cx - r, cy));
+                        stream.EndFigure(true);
+                    }
+                    context.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(glow.A * (r == 5.5 ? .35 : r == 4.2 ? .6 : 1)), glow.R, glow.G, glow.B)), null, halo);
+                }
+                context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassCyanAsColor()), null, MainframeTheme.Poly(cx, cy - 2.5, cx + 2.5, cy, cx, cy + 2.5, cx - 2.5, cy));
+            }
             MainframeTheme.TrackedText(context, Text, new Rect(0, box.Height - 20, box.Width, 12), new SolidColorBrush(ink), 12, MainframeTheme.Label, 12 * .16, FontWeight.Bold, TextAlignment.Center);
             if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), new Rect(1, 1, box.Width - 2, box.Height - 2));
         }

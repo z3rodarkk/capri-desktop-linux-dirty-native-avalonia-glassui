@@ -402,6 +402,26 @@ namespace CapriDesktop
                     if (nav.Moving || Math.Abs(nav.X - (106 + 16 - 12)) > .001) throw new Exception("The underline did not return under HOME: " + nav.X + ".");
                 }
                 checks.Add("PASS glass nav slide: the cyan underline snaps to the picked tab's slot over NavSnapMs and settles with its timer stopped");
+                {
+                    // The unseen status dot: a tab whose Alert is set lights the corner of its icon
+                    // with the cyan diamond, and the HOME tab follows her unseen MAX reward state.
+                    int WithAlert(bool alert)
+                    {
+                        var tab = new GlassTab { Icon = "apps", Text = "HOME", Alert = alert, Width = 86, Height = 52 };
+                        var host = new Canvas { Width = 86, Height = 52 };
+                        host.Children.Add(tab);
+                        host.Measure(new Size(86, 52)); host.Arrange(new Rect(0, 0, 86, 52));
+                        using var shot = new RenderTargetBitmap(new PixelSize(86, 52), new Vector(96, 96));
+                        shot.Render(host);
+                        return MainframeTheme.CountLit(shot, new PixelRect(47, 3, 10, 10), 3);
+                    }
+                    int lit = WithAlert(true), clear = WithAlert(false);
+                    if (lit < 20 || lit - clear < 12) throw new Exception("The nav tab's status dot drew " + lit + " lit pixels with Alert and " + clear + " without.");
+                    PointsShop shop = pet.Points;
+                    bool unseen = shop != null && shop.MaxReady && !shop.MaxActive;
+                    if (homeCard.TabAt(0).Alert != unseen) throw new Exception("The HOME tab's status dot disagreed with her unseen MAX reward state.");
+                }
+                checks.Add("PASS glass nav status: a nav tab's unseen dot draws in the icon corner and follows her MAX reward state");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);

@@ -568,6 +568,7 @@ namespace CapriDesktop
         // The picked tab; HOME is the only glass page so far, the other three open her legacy page.
         internal int Tab { get { return tabIndex; } }
         internal GlassNavRule NavBar { get { return navRule; } }
+        internal GlassTab TabAt(int index) { return tabs[index]; }
         internal void ShowTab(int index)
         {
             index = ((index % 4) + 4) % 4;
@@ -611,6 +612,9 @@ namespace CapriDesktop
             titlePill.Number = balance;
             titlePill.Lit = shop != null && (shop.MaxReady || shop.MaxActive);
             titlePill.InvalidateVisual();
+            // A reward waiting on MAX puts the unseen dot on the HOME tab's icon, the same signal
+            // the title pill's glow dot gives (Windows' maxDot).
+            if (tabs[0] != null) { bool unseen = shop != null && shop.MaxReady && !shop.MaxActive; if (tabs[0].Alert != unseen) { tabs[0].Alert = unseen; tabs[0].InvalidateVisual(); } }
             // The title badge and the MAX note, like Windows' NoteText + NoteRow.
             string title = shop == null ? null : shop.Title;
             badge.Text = string.IsNullOrEmpty(title) ? "NETRUNNER" : title.ToUpperInvariant();
