@@ -469,19 +469,52 @@ namespace CapriDesktop
                     var portraitPage = new GlassCallsPage();
                     portraitPage.Settle();
                     portraitPage.Measure(new Size(438, 704)); portraitPage.Arrange(new Rect(0, 0, 438, 704));
+                    GlassCallsPortrait eyes = portraitPage.Portrait;
+                    eyes.Aim(new Point(219, 110));
                     using (var shot = new RenderTargetBitmap(new PixelSize(438, 704), new Vector(96, 96)))
                     {
                         shot.Render(portraitPage);
                         int lit = MainframeTheme.CountLit(shot, new PixelRect(0, 0, 438, 220), 3);
                         if (lit < 1200) throw new Exception("The glass CALLS portrait drew only " + lit + " lit pixels.");
                     }
+                    byte[] Eyes(bool right)
+                    {
+                        using var shot = new RenderTargetBitmap(new PixelSize(438, 220), new Vector(96, 96));
+                        eyes.Measure(new Size(438, 220)); eyes.Arrange(new Rect(0, 0, 438, 220));
+                        shot.Render(eyes);
+                        PixelRect box = right ? new PixelRect(240, 85, 101, 75) : new PixelRect(88, 74, 88, 81);
+                        byte[] bytes = new byte[box.Width * box.Height * 4];
+                        var pin = System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned);
+                        try { shot.CopyPixels(box, pin.AddrOfPinnedObject(), bytes.Length, box.Width * 4); }
+                        finally { pin.Free(); }
+                        return bytes;
+                    }
+                    int Shift(byte[] a, byte[] b) { int n = 0; for (int i = 0; i < a.Length; i++) if (Math.Abs(a[i] - b[i]) > 12) n++; return n; }
+                    eyes.Aim(new Point(219, 110));
+                    byte[] center = Eyes(false);
+                    var motionWas = MainframeTheme.Motion;
+                    MainframeTheme.UseMotion(GlassMotionMode.Full);
+                    eyes.Aim(new Point(430, 110));
+                    byte[] lookRight = Eyes(false);
+                    if (eyes.GazeLeft.X <= .5 || Shift(center, lookRight) < 40) throw new Exception("The CALLS portrait eyes did not follow the cursor right: gaze " + eyes.GazeLeft + " diff " + Shift(center, lookRight));
+                    eyes.Aim(new Point(10, 110));
+                    byte[] lookLeft = Eyes(false);
+                    if (eyes.GazeLeft.X >= -.5 || Shift(lookRight, lookLeft) < 60) throw new Exception("The CALLS portrait eyes did not follow the cursor left: gaze " + eyes.GazeLeft + " diff " + Shift(lookRight, lookLeft));
+                    MainframeTheme.UseMotion(GlassMotionMode.Off);
+                    eyes.Aim(new Point(219, 110));
+                    byte[] offCenter = Eyes(false);
+                    eyes.Aim(new Point(430, 110));
+                    byte[] offRight = Eyes(false);
+                    if (eyes.GazeLeft.X != 0 || Shift(offCenter, offRight) > 8) throw new Exception("Motion off kept the CALLS portrait eyes moving: gaze " + eyes.GazeLeft + " diff " + Shift(offCenter, offRight));
+                    MainframeTheme.UseMotion(motionWas);
+                    eyes.Aim(new Point(219, 110));
                     if (portraitPage.Ticking) throw new Exception("A settled glass CALLS page left its timer running.");
                     calls.Settle();
                     if (calls.Ticking) throw new Exception("Settling the glass CALLS page left its timer running.");
                     homeCard.ShowTab(0);
                     if (calls.IsVisible || calls.Ticking) throw new Exception("Leaving CALLS did not hide it and stop its timer.");
                 }
-                checks.Add("PASS glass calls: mock state, rows/checks/CTA layout, D1-D5/F keys, out-of-range pick, run/flip toggles, portrait render and settle timer all match");
+                checks.Add("PASS glass calls: mock state, rows/checks/CTA layout, D1-D5/F keys, out-of-range pick, run/flip toggles, portrait render, cursor eye tracking and settle timer all match");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);

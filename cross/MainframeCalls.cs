@@ -1,12 +1,14 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 
 namespace CapriDesktop
@@ -59,13 +61,26 @@ namespace CapriDesktop
         internal static readonly MainframeTheme.GlassFont Status = new MainframeTheme.GlassFont(MainframeTheme.Label, 11, .18, 12.1, true);
         internal static readonly MainframeTheme.GlassFont ClockFont = new MainframeTheme.GlassFont(MainframeTheme.GlassMono, 14, 0, 15, false, FontWeight.Normal);
         private static readonly Color Red = Color.FromArgb(255, 255, 95, 88), Cyan = Color.FromArgb(255, 94, 240, 246), Gold = Color.FromArgb(255, 244, 214, 70), Deep = Color.FromArgb(255, 10, 10, 16);
+        private const int CropW = 640, CropH = 322, CropX = 300, CropY = 282;
+        private static readonly int[] EyeX = { 429, 651 }, EyeY = { 391, 407 }, EyeW = { 129, 148 }, EyeH = { 119, 109 };
+        private sealed class EyeLayer { internal int X, Y, W, H; internal bool[] Move, Clip; }
         private static Bitmap art;
         private static bool loaded;
+        private static bool platesReady;
+        private static byte[] sourcePixels, cleanPixels;
+        private static EyeLayer[] eyeLayers;
+        private WriteableBitmap gazeBitmap;
+        private bool gazeDrawn;
+        private int lastDxL, lastDyL, lastDxR, lastDyR;
+        private double gazeAt = double.NaN;
         private readonly GlassTween tween;
         internal bool Live;
         internal string StatusText = "IDLE";
         internal TimeSpan Elapsed;
         internal double Sweep;
+        internal Point? AimPoint;
+        internal Func<PixelPoint?> ScreenPointer;
+        internal Point GazeLeft, GazeRight;
         private bool seen;
         private double liveAt = double.NaN;
         private double statusSeen = double.NaN;
@@ -89,7 +104,181 @@ namespace CapriDesktop
             tween = new GlassTween(InvalidateVisual);
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+            PointerMoved += (_, e) => { AimPoint = e.GetPosition(this); if (MainframeTheme.MotionOff) InvalidateVisual(); };
         }
+        private static bool IsGreen(byte[] p, int i)
+        {
+            int b = p[i], g = p[i + 1], r = p[i + 2], a = p[i + 3];
+            return a > 180 && r < 75 && g > 150 && b >= 35 && b < 164 && g > b + 65;
+        }
+        private static bool IsIris(byte[] p, int i)
+        {
+            int b = p[i], g = p[i + 1], r = p[i + 2];
+            return b > 155 && ((r + 70 < b && g + 40 < b) || Math.Min(r, g) > 150);
+        }
+        private static void Visit(bool[] area, int[] queue, ref int end, int i)
+        {
+            if (area[i]) return;
+            area[i] = true;
+            queue[end++] = i;
+        }
+        private static bool Prepare()
+        {
+            if (platesReady) return cleanPixels != null;
+            platesReady = true;
+            Bitmap image = Art();
+            if (image == null) return false;
+            try
+            {
+                sourcePixels = new byte[CropW * CropH * 4];
+                var pin = GCHandle.Alloc(sourcePixels, GCHandleType.Pinned);
+                try { image.CopyPixels(new PixelRect(CropX, CropY, CropW, CropH), pin.AddrOfPinnedObject(), sourcePixels.Length, CropW * 4); }
+                finally { pin.Free(); }
+                int probe = (109 * CropW + 129) * 4;
+                bool premul = sourcePixels[probe + 1] != 249;
+                if (!premul)
+                    for (int i = 0; i < sourcePixels.Length; i += 4)
+                    {
+                        int a = sourcePixels[i + 3];
+                        if (a == 255) continue;
+                        sourcePixels[i] = (byte)((sourcePixels[i] * a + 127) / 255);
+                        sourcePixels[i + 1] = (byte)((sourcePixels[i + 1] * a + 127) / 255);
+                        sourcePixels[i + 2] = (byte)((sourcePixels[i + 2] * a + 127) / 255);
+                    }
+                cleanPixels = (byte[])sourcePixels.Clone();
+                eyeLayers = new EyeLayer[2];
+                for (int e = 0; e < 2; e++)
+                {
+                    int x = EyeX[e] - CropX, y = EyeY[e] - CropY, w = EyeW[e], h = EyeH[e];
+                    var layer = new EyeLayer { X = x, Y = y, W = w, H = h };
+                    byte[] box = new byte[w * h * 4];
+                    Array.Copy(sourcePixels, (y * CropW + x) * 4, box, 0, box.Length);
+                    bool[] open = new bool[w * h];
+                    int sumX = 0, sumY = 0, count = 0;
+                    for (int i = 0; i < w * h; i++)
+                    {
+                        bool green = IsGreen(box, i * 4);
+                        open[i] = !green;
+                        if (IsIris(box, i * 4)) { sumX += i % w; sumY += i / w; count++; }
+                    }
+                    if (count == 0) { cleanPixels = null; return false; }
+                    int cx = sumX / count, cy = sumY / count;
+                    bool[] comp = new bool[w * h];
+                    int[] queue = new int[w * h];
+                    int end = 0;
+                    Visit(comp, queue, ref end, cy * w + cx);
+                    for (int n = 0; n < end; n++)
+                    {
+                        int i = queue[n], px = i % w, py = i / w;
+                        if (px > 0 && open[i - 1]) Visit(comp, queue, ref end, i - 1);
+                        if (px + 1 < w && open[i + 1]) Visit(comp, queue, ref end, i + 1);
+                        if (py > 0 && open[i - w]) Visit(comp, queue, ref end, i - w);
+                        if (py + 1 < h && open[i + w]) Visit(comp, queue, ref end, i + w);
+                    }
+                    layer.Clip = comp;
+                    layer.Move = new bool[w * h];
+                    for (int i = 0; i < w * h; i++)
+                    {
+                        if (!comp[i]) continue;
+                        int at = i * 4;
+                        int b = box[at], g = box[at + 1], r = box[at + 2];
+                        bool iris = IsIris(box, at);
+                        bool soft = !IsGreen(box, at) && b > 90 && b > r + 35 && b > g + 15;
+                        if (!iris && !soft) continue;
+                        layer.Move[i] = true;
+                        int gi = ((y + i / w) * CropW + (x + i % w)) * 4;
+                        cleanPixels[gi] = 0; cleanPixels[gi + 1] = 0; cleanPixels[gi + 2] = 0; cleanPixels[gi + 3] = 255;
+                    }
+                    eyeLayers[e] = layer;
+                }
+                return true;
+            }
+            catch { cleanPixels = null; eyeLayers = null; return false; }
+        }
+        private void EnsureGazeBitmap()
+        {
+            if (gazeBitmap != null || !Prepare()) return;
+            gazeBitmap = new WriteableBitmap(new PixelSize(CropW, CropH), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        }
+        private void PaintGaze(int dxL, int dyL, int dxR, int dyR)
+        {
+            EnsureGazeBitmap();
+            if (gazeBitmap == null) return;
+            byte[] buffer = (byte[])cleanPixels.Clone();
+            int[] dxs = { dxL, dxR }, dys = { dyL, dyR };
+            for (int e = 0; e < 2; e++)
+            {
+                EyeLayer layer = eyeLayers[e];
+                int dx = dxs[e], dy = dys[e];
+                for (int y = 0; y < layer.H; y++)
+                    for (int x = 0; x < layer.W; x++)
+                    {
+                        if (!layer.Clip[y * layer.W + x]) continue;
+                        int sx = x - dx, sy = y - dy;
+                        if (sx < 0 || sx >= layer.W || sy < 0 || sy >= layer.H || !layer.Move[sy * layer.W + sx]) continue;
+                        int gi = ((layer.Y + y) * CropW + (layer.X + x)) * 4;
+                        int si = ((layer.Y + sy) * CropW + (layer.X + sx)) * 4;
+                        buffer[gi] = sourcePixels[si]; buffer[gi + 1] = sourcePixels[si + 1];
+                        buffer[gi + 2] = sourcePixels[si + 2]; buffer[gi + 3] = sourcePixels[si + 3];
+                    }
+            }
+            using (ILockedFramebuffer frame = gazeBitmap.Lock())
+                for (int y = 0; y < CropH; y++)
+                    Marshal.Copy(buffer, y * CropW * 4, IntPtr.Add(frame.Address, y * frame.RowBytes), CropW * 4);
+            lastDxL = dxL; lastDyL = dyL; lastDxR = dxR; lastDyR = dyR; gazeDrawn = true;
+        }
+        private static Point Aim(Point at, Point middle, double w, double h)
+        {
+            double x = (at.X - middle.X) / Math.Max(1, w * .42), y = (at.Y - middle.Y) / Math.Max(1, h * .55);
+            double len = Math.Max(1, Math.Sqrt(x * x + y * y));
+            return new Point(x / len, y / len);
+        }
+        private bool ReadCursor(out Point at)
+        {
+            at = default;
+            PixelPoint? screen = null;
+            if (ScreenPointer != null) { try { screen = ScreenPointer(); } catch { screen = null; } }
+            if (screen != null && TopLevel.GetTopLevel(this) != null)
+            {
+                try { at = this.PointToClient(screen.Value); return true; }
+                catch (ArgumentException) { }
+            }
+            if (AimPoint != null) { at = AimPoint.Value; return true; }
+            return false;
+        }
+        private static bool SameGaze(Point a, Point b) { return Math.Abs(a.X - b.X) < .0001 && Math.Abs(a.Y - b.Y) < .0001; }
+        private bool UpdateGaze(double now, bool snap = false)
+        {
+            if (!snap && now == gazeAt) return false;
+            double dt = double.IsNaN(gazeAt) ? 16 : Math.Min(80, Math.Max(0, now - gazeAt));
+            Point left = default, right = default;
+            bool has = ReadCursor(out Point at);
+            bool off = MainframeTheme.MotionOff;
+            if (has && !off)
+            {
+                left = Aim(at, new Point(132.426, 115.124), 438, 220);
+                right = Aim(at, new Point(290.86, 122.64), 438, 220);
+            }
+            Point nextLeft, nextRight;
+            if (snap || off) { nextLeft = left; nextRight = right; }
+            else
+            {
+                double follow = 1 - Math.Exp(-dt / (IsPointerOver ? 52.0 : 88.0));
+                nextLeft = new Point(GazeLeft.X + (left.X - GazeLeft.X) * follow, GazeLeft.Y + (left.Y - GazeLeft.Y) * follow);
+                nextRight = new Point(GazeRight.X + (right.X - GazeRight.X) * follow, GazeRight.Y + (right.Y - GazeRight.Y) * follow);
+            }
+            bool moved = !SameGaze(nextLeft, GazeLeft) || !SameGaze(nextRight, GazeRight);
+            GazeLeft = nextLeft; GazeRight = nextRight; gazeAt = now;
+            int dxL = (int)Math.Round(GazeLeft.X * EyeW[0] * .12), dyL = (int)Math.Round(GazeLeft.Y * EyeW[0] * .05);
+            int dxR = (int)Math.Round(GazeRight.X * EyeW[1] * .12), dyR = (int)Math.Round(GazeRight.Y * EyeW[1] * .05);
+            if (!gazeDrawn || dxL != lastDxL || dyL != lastDyL || dxR != lastDxR || dyR != lastDyR)
+            {
+                PaintGaze(dxL, dyL, dxR, dyR);
+                moved = true;
+            }
+            return moved;
+        }
+        internal void Aim(Point at) { AimPoint = at; UpdateGaze(Environment.TickCount, true); InvalidateVisual(); }
         internal void SetLive(bool live, double now)
         {
             if (Live == live) return;
@@ -114,10 +303,13 @@ namespace CapriDesktop
         internal void Step(double now)
         {
             double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, Environment.TickCount, GlassKind.Look);
+            bool gaze = UpdateGaze(now);
             int second = (int)Math.Max(0, Elapsed.TotalSeconds);
             string clock = Live ? GlassCallsUi.Clock(Elapsed) : "--:--";
             double sweep = ((now * .038) % 280) - 30;
-            if (Math.Abs(hover - Hover) > .001 || second != lastSecond || clock != clockText || Math.Abs(sweep - Sweep) > .001)
+            bool motion = !MainframeTheme.MotionOff;
+            bool sweepChanged = motion && Math.Abs(sweep - Sweep) > .001;
+            if (gaze || sweepChanged || Math.Abs(hover - Hover) > .001 || second != lastSecond || clock != clockText)
             {
                 Hover = hover; lastSecond = second; clockText = clock; Sweep = sweep;
                 InvalidateVisual();
@@ -135,8 +327,10 @@ namespace CapriDesktop
             Color red = Red, cyan = Cyan, gold = Gold, deep = Deep;
             if (look > 0) { red = MainframeTheme.MapGlass(red, look); cyan = MainframeTheme.MapGlass(cyan, look); gold = MainframeTheme.MapGlass(gold, look); deep = MainframeTheme.MapGlass(deep, look); }
             context.FillRectangle(new SolidColorBrush(deep), box);
+            UpdateGaze(now);
             Bitmap bitmap = Art();
-            if (bitmap != null) context.DrawImage(bitmap, new Rect(300, 282, 640, 322), box);
+            if (gazeDrawn) context.DrawImage(gazeBitmap, new Rect(0, 0, CropW, CropH), box);
+            else if (bitmap != null) context.DrawImage(bitmap, new Rect(300, 282, 640, 322), box);
             else
             {
                 context.DrawRectangle(new SolidColorBrush(MainframeTheme.GlassA("#481E2C", .7)), null, new Rect(20, 35, 185, 130));
@@ -183,7 +377,8 @@ namespace CapriDesktop
                         using (context.PushClip(new Rect(0, sy, box.Width, h)))
                         {
                             context.FillRectangle(new SolidColorBrush(deep), new Rect(0, sy, box.Width, h));
-                            if (bitmap != null) context.DrawImage(bitmap, new Rect(300, 282, 640, 322), new Rect(shift, 0, box.Width, box.Height));
+                            if (gazeDrawn) context.DrawImage(gazeBitmap, new Rect(0, 0, CropW, CropH), new Rect(shift, 0, box.Width, box.Height));
+                            else if (bitmap != null) context.DrawImage(bitmap, new Rect(300, 282, 640, 322), new Rect(shift, 0, box.Width, box.Height));
                             context.FillRectangle(new SolidColorBrush(Color.FromArgb(42, cyan.R, cyan.G, cyan.B)), new Rect(0, sy, box.Width, h));
                         }
                     }
@@ -487,7 +682,8 @@ namespace CapriDesktop
         internal string CtaText { get { return cta.Text; } }
         internal Control RowAt(int index) { return rows[index]; }
         internal Control CheckAt(int index) { return checks[index]; }
-        internal Control Portrait { get { return portrait; } }
+        internal GlassCallsPortrait Portrait { get { return portrait; } }
+        internal Func<PixelPoint?> ScreenPointer { set { portrait.ScreenPointer = value; } }
         internal Control Cta { get { return cta; } }
         internal int RunCount { get; private set; }
         internal bool Ticking { get { return timer.IsEnabled; } }

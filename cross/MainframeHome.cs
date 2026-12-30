@@ -185,6 +185,7 @@ namespace CapriDesktop
             Footer();
             Sections();
             calls = At(Page, new GlassCallsPage(), 68, 270, 438, 704, "CALLS page");
+            if (Program.GlassShot == null) calls.ScreenPointer = delegate { try { return pet.MouseAt != null ? pet.MouseAt() : pet.Desk.Pointer(); } catch (Exception) { return null; } };
             calls.Changed += delegate { if (Program.Smoke != null) calls.InvalidateVisual(); };
             calls.IsVisible = false;
             sampleClock.Tick += delegate { Program.Guard(Sample); };
