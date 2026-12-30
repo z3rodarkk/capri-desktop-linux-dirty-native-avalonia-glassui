@@ -2075,10 +2075,11 @@ namespace CapriDesktop
     internal sealed class NeonPlate : Decorator
     {
         internal double Zoom = 1;
-        internal bool Menu, Gold;
+        internal bool Menu, Gold, Clear;
         internal double Scroll, View, Page;
         public override void Render(DrawingContext context)
         {
+            if (Clear) { base.Render(context); return; }
             double s = Zoom, w = Bounds.Width, h = Bounds.Height;
             var box = new Rect(0.5 * s, 0.5 * s, Math.Max(0, w - s - 1), Math.Max(0, h - s - 1));
             var shape = MainframeTheme.Cut(box, (Menu ? 10 : 16) * s, (Menu ? 4 : 6) * s, (Menu ? 10 : 16) * s, (Menu ? 4 : 6) * s);

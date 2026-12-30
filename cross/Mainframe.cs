@@ -46,7 +46,7 @@ namespace CapriDesktop
         internal double Zoom { get; private set; } = 1;
         internal bool GoldFrame { get { return plate.Gold; } set { if (plate.Gold == value) return; plate.Gold = value; rim.InvalidateVisual(); } }
         // The glass mainframe crops to its own frame: no neon rim over it and no chamfer cut out of its corners.
-        protected bool Rimless { get { return !rim.IsVisible; } set { rim.IsVisible = !value; } }
+        protected bool Rimless { get { return !rim.IsVisible; } set { rim.IsVisible = !value; plate.Clear = value; plate.InvalidateVisual(); } }
         private Geometry Shape(Size size) { return Rimless ? null : MainframeTheme.Cut(new Rect(size), 16 * Zoom, 6 * Zoom, 16 * Zoom, 6 * Zoom); }
         internal double PageHeight { get { return Page.Height; } }
         internal bool Gliding { get { return glide.IsEnabled; } }
