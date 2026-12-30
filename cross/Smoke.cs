@@ -347,6 +347,24 @@ namespace CapriDesktop
                     if (heard != 4) throw new Exception("Only " + heard + " of the tile, chip, tab and keycap presses reached a later subscriber.");
                 }
                 checks.Add("PASS glass press wiring: a tile, a chip, a tab and a keycap each pass their press on to a subscriber added after them");
+                // The picked chip's cyan glow stays inside its 70x46 box: nothing lights the 3 px
+                // band around it where the old spill ring used to be.
+                {
+                    var pickedChip = new GlassChip { Icon = "apps", Text = "ALL", Count = 35, Picked = true, Width = 70, Height = 46 };
+                    var chipHost = new Canvas { Width = 76, Height = 52 };
+                    Canvas.SetLeft(pickedChip, 3); Canvas.SetTop(pickedChip, 3);
+                    chipHost.Children.Add(pickedChip);
+                    chipHost.Measure(new Size(76, 52)); chipHost.Arrange(new Rect(0, 0, 76, 52));
+                    var chipShot = new RenderTargetBitmap(new PixelSize(76, 52), new Vector(96, 96));
+                    chipShot.Render(chipHost);
+                    int inside = MainframeTheme.CountLit(chipShot, new PixelRect(3, 3, 70, 46), 3);
+                    int top = MainframeTheme.CountLit(chipShot, new PixelRect(0, 0, 76, 3), 3), bottom = MainframeTheme.CountLit(chipShot, new PixelRect(0, 49, 76, 3), 3);
+                    int left = MainframeTheme.CountLit(chipShot, new PixelRect(0, 3, 3, 46), 3), right = MainframeTheme.CountLit(chipShot, new PixelRect(73, 3, 3, 46), 3);
+                    chipShot.Dispose();
+                    if (top + bottom + left + right > 0) throw new Exception("The picked chip's cyan glow spilled outside its box: " + top + "/" + bottom + "/" + left + "/" + right + " px.");
+                    if (inside < 700) throw new Exception("The picked chip drew only " + inside + " pixels inside its box.");
+                }
+                checks.Add("PASS glass chip glow: a picked chip's cyan glow stays inside its box and spills nothing outside");
                 homeCard.Close();
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);

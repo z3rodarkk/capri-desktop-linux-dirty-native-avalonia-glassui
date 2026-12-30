@@ -1553,16 +1553,16 @@ namespace CapriDesktop
             Color rimInk = MainframeTheme.GlassA("#FF5F58", .35);
             if (look > 0) { fill = MainframeTheme.MapGlass(fill, look); ink = MainframeTheme.MapGlass(ink, look); rimInk = MainframeTheme.MapGlass(rimInk, look); }
             context.DrawRectangle(new SolidColorBrush(fill), null, box);
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(rimInk), 1), box);
+            var edge = new Rect(.5, .5, Math.Max(0, box.Width - 1), Math.Max(0, box.Height - 1));
+            context.DrawRectangle(null, new Pen(new SolidColorBrush(rimInk), 1), edge);
             if (Picked)
             {
-                // ChipRing: Windows lays a blurred cyan rect (.25) over the chip, so the glow fills the
-                // inside and spills a few px past the rim; then a crisp cyan inset.
+                // The chip's cyan glow fills the box and is clipped to its rim: nothing spills outside.
                 Color glowInk = MainframeTheme.GlassA("#5EF0F6", .25), spillInk = MainframeTheme.GlassA("#5EF0F6", .14);
                 if (look > 0) { glowInk = MainframeTheme.MapGlass(glowInk, look); spillInk = MainframeTheme.MapGlass(spillInk, look); }
                 context.FillRectangle(new SolidColorBrush(glowInk), box);
-                context.DrawRectangle(null, new Pen(new SolidColorBrush(spillInk), 6), new Rect(-3, -3, box.Width + 6, box.Height + 6));
-                context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), box);
+                using (context.PushClip(box)) context.DrawRectangle(null, new Pen(new SolidColorBrush(spillInk), 6), box);
+                context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), edge);
             }
             var iconBox = new Rect((box.Width - 18) / 2, 6.5, 18, 18);
             IBrush iconInk = Hue.HasValue && !string.IsNullOrEmpty(Icon) ? new SolidColorBrush(MainframeTheme.HueColour(Hue.Value)) : new SolidColorBrush(ink);
