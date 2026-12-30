@@ -393,6 +393,34 @@ namespace CapriDesktop
                 fullShot.Dispose(); settledShot.Dispose(); stillTile.Dispose();
                 if (!dealing || !swept || !settledBack) throw new Exception("The tile did not deal in, shine and settle: " + dealing + " / " + swept + " / " + settledBack + ".");
                 checks.Add("PASS glass tile motion: tiles deal in small and rise to full size, the picked tile's sheen sweeps across and settles");
+                // The pick, like Windows' Flag(id + ".on") + Anim.Play(lock, sheen): the brackets pop
+                // from 1.16 to 1 with the Back ease and the sheen runs 480 ms on the Out ease.
+                var lockTile = new GlassTile { Icon = "computer", TagText = "DO", NameText = "HER COMPUTER", Hue = 0, Width = 99, Height = 92 };
+                var lockHost = new Canvas { Width = 99, Height = 92 };
+                Canvas.SetLeft(lockTile, 0); Canvas.SetTop(lockTile, 0);
+                lockHost.Children.Add(lockTile);
+                lockTile.Deal(0);
+                System.Threading.Thread.Sleep(360);
+                RenderTargetBitmap LockShot()
+                {
+                    lockTile.Step();
+                    lockHost.Measure(new Size(99, 92)); lockHost.Arrange(new Rect(0, 0, 99, 92));
+                    var shot = new RenderTargetBitmap(new PixelSize(99, 92), new Vector(96, 96));
+                    shot.Render(lockHost);
+                    return shot;
+                }
+                using (var rest = LockShot()) { }
+                lockTile.Picked = true;
+                lockTile.Lock();
+                using (var popShot = LockShot()) { }
+                var poppedShot = LockShot();
+                System.Threading.Thread.Sleep(420);
+                var endLock = LockShot();
+                bool lockSettled = ShotSame(endLock, LockShot());
+                bool popped = !ShotSame(poppedShot, endLock);
+                endLock.Dispose(); poppedShot.Dispose();
+                if (!popped || !lockSettled) throw new Exception("The picked tile's brackets did not pop in and settle: " + popped + " / " + lockSettled + ".");
+                checks.Add("PASS glass tile pick: the brackets pop from 1.16 to 1 with the Back ease and settle");
                 var rollingPill = new GlassPill { Number = "85", Home = true, Width = 137, Height = 25 };
                 rollingPill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); rollingPill.Arrange(new Rect(0, 0, 137, 25));
                 rollingPill.Number = "120";
@@ -1260,7 +1288,7 @@ namespace CapriDesktop
     {
         internal int Hue;
         internal bool Picked;
-        internal double Hover;
+        internal double Hover, Rim;
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
@@ -1268,7 +1296,7 @@ namespace CapriDesktop
             int look = MainframeTheme.GlassShade;
             Color fadeTop = MainframeTheme.GlassA("#6E1622", .32), fadeBottom = MainframeTheme.GlassA("#28080E", .45);
             Color onTop = MainframeTheme.GlassA("#3C1E2C", .6), onBottom = MainframeTheme.GlassA("#140814", .6);
-            Color rimInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .55) : MainframeTheme.GlassA("#FF5F58", .3 + .6 * Hover);
+            Color rimInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .55) : MainframeTheme.GlassA("#FF5F58", .3 + .6 * Rim);
             Color stripeInk = Picked ? MainframeTheme.GlassA("#5EF0F6", .07) : MainframeTheme.GlassA("#FF5F58", .09);
             if (look > 0) { fadeTop = MainframeTheme.MapGlass(fadeTop, look); fadeBottom = MainframeTheme.MapGlass(fadeBottom, look); onTop = MainframeTheme.MapGlass(onTop, look); onBottom = MainframeTheme.MapGlass(onBottom, look); rimInk = MainframeTheme.MapGlass(rimInk, look); stripeInk = MainframeTheme.MapGlass(stripeInk, look); }
             var fade = Picked ? MainframeTheme.GlassFade(box, onTop, onBottom) : MainframeTheme.GlassFade(box, fadeTop, fadeBottom);
@@ -1283,12 +1311,13 @@ namespace CapriDesktop
     {
         internal string Icon, TagText, NameText;
         internal int Hue;
+        internal double IconLift;
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
             var hue = new SolidColorBrush(MainframeTheme.HueColour(Hue));
-            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17, 38, 38), hue, .8);
+            GlassIcons.Draw(context, Icon, new Rect((box.Width - 38) / 2, 17 + IconLift, 38, 38), hue, .8);
             var tag = MainframeTheme.GlassFonts.TileTag;
             var name = MainframeTheme.GlassFonts.TileName;
             if (!string.IsNullOrEmpty(TagText)) MainframeTheme.GlassTyper.Draw(context, TagText, tag, hue, new Rect(7, 7, box.Width - 14, 10));
@@ -1304,18 +1333,21 @@ namespace CapriDesktop
     }
 
     // The overlays above the tile's glyph: the picked brackets and the sheen sweep, like Windows'
-    // Tile tail; the picked brackets and the quotes (focus) ring.
+    // Tile tail; the picked brackets and the quotes (focus) ring. The brackets pop in with the Lock
+    // ease (scale 1.16 to 1, Back) and the sheen crosses once with the Sweep ease (Out).
     internal sealed class GlassTileOver : Control
     {
         internal bool Picked, Focused;
-        internal double Sweep = 1;
+        internal double Sweep = 1, Lock = 1;
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
             if (Picked)
             {
-                MainframeTheme.Brackets(context, box, MainframeTheme.GlassCyan);
+                double k = 1 + .16 * (1 - Lock);
+                using (context.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(box.Width * (1 - k) / 2, box.Height * (1 - k) / 2)))
+                    MainframeTheme.Brackets(context, box, MainframeTheme.GlassCyan);
                 if (Sweep >= 0 && Sweep < 1)
                 {
                     double sw = box.Width * .45, x = -sw + (box.Width + 2 * sw) * Sweep;
@@ -1338,9 +1370,10 @@ namespace CapriDesktop
         private readonly MainframeTheme.GlassGlow glow = new MainframeTheme.GlassGlow();
         private readonly GlassTileGlyph glyph = new GlassTileGlyph();
         private readonly GlassTileOver over = new GlassTileOver();
-        private bool shown, dealPending, sweepPending;
-        private double dealAt, sweepAt = double.NegativeInfinity;
+        private bool shown, dealPending, sweepPending, lockPending, pressed;
+        private double dealAt, sweepAt = double.NegativeInfinity, lockAt = double.NegativeInfinity;
         private readonly GlassTween tween;
+        internal bool Pressed { get { return pressed; } }
         internal string Icon { get { return glyph.Icon; } set { glyph.Icon = value; glyph.InvalidateVisual(); } }
         internal string TagText { get { return glyph.TagText; } set { glyph.TagText = value; glyph.InvalidateVisual(); } }
         internal string NameText { get { return glyph.NameText; } set { glyph.NameText = value; glyph.InvalidateVisual(); } }
@@ -1372,9 +1405,10 @@ namespace CapriDesktop
             Child = layers;
             tween = new GlassTween(Step);
             SizeChanged += (_, _) => Place();
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); e.Handled = true; } };
+            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); pressed = true; e.Handled = true; Step(); } };
+            PointerReleased += (_, _) => { if (pressed) { pressed = false; Step(); } };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 200, GlassEase.Out, Environment.TickCount); Step(); };
-            PointerExited += (_, _) => { tween.Value("hover", 0, 200, GlassEase.Out, Environment.TickCount); Step(); };
+            PointerExited += (_, _) => { tween.Value("hover", 0, 200, GlassEase.Out, Environment.TickCount); if (pressed) { pressed = false; Step(); } };
         }
         protected override void OnGotFocus(Avalonia.Input.FocusChangedEventArgs e) { Step(); base.OnGotFocus(e); }
         protected override void OnLostFocus(Avalonia.Input.FocusChangedEventArgs e) { Step(); base.OnLostFocus(e); }
@@ -1401,6 +1435,7 @@ namespace CapriDesktop
         private (double, double) placedAt;
         internal void Deal(int index) { dealAt = Environment.TickCount + index * 16; dealPending = true; shown = true; Step(); }
         internal void Sweep() { sweepAt = Environment.TickCount; sweepPending = true; Step(); }
+        internal void Lock() { lockAt = Environment.TickCount; lockPending = true; over.Lock = 0; over.InvalidateVisual(); Step(); }
         private double Run(string key, double ms, GlassCurve curve, double at, bool pending, GlassKind kind)
         {
             double now = Math.Max(Environment.TickCount, at);
@@ -1433,20 +1468,33 @@ namespace CapriDesktop
             double now = Environment.TickCount;
             double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 200, GlassEase.Out, now);
             if (Math.Abs(bed.Hover - hover) > .001) { bed.Hover = hover; bed.InvalidateVisual(); }
+            double rim = tween.Value("rim", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now, GlassKind.Look);
+            if (Math.Abs(bed.Rim - rim) > .001) { bed.Rim = rim; bed.InvalidateVisual(); }
             double go = .5 + .35 * hover;
             if (Math.Abs(glow.Strength - go) > .001) { glow.Strength = go; glow.InvalidateVisual(); }
+            double lift = tween.Value("lift", IsPointerOver ? 1 : 0, 240, GlassEase.Back, now, GlassKind.Move);
+            double lh = MainframeTheme.Motion == GlassMotionMode.Full ? -2 * lift : 0;
+            if (Math.Abs(glyph.IconLift - lh) > .001) { glyph.IconLift = lh; glyph.InvalidateVisual(); }
             over.Picked = bed.Picked; over.Focused = IsKeyboardFocusWithin;
+            if (lockAt != double.NegativeInfinity)
+            {
+                double lt = Run("lock", 280, GlassEase.Back, lockAt, lockPending, GlassKind.Move);
+                lockPending = false;
+                if (lt >= 1) lockAt = double.NegativeInfinity;
+                if (Math.Abs(over.Lock - lt) > .001) { over.Lock = lt; over.InvalidateVisual(); }
+            }
             if (sweepAt != double.NegativeInfinity)
             {
-                double st = Run("sweep", 480, GlassEase.Linear, sweepAt, sweepPending, GlassKind.Look);
+                double st = Run("sweep", 480, GlassEase.Out, sweepAt, sweepPending, GlassKind.Look);
                 sweepPending = false;
                 if (st >= 1) sweepAt = double.NegativeInfinity;
                 if (Math.Abs(over.Sweep - st) > .001) { over.Sweep = st; over.InvalidateVisual(); }
             }
             double k = Run("deal", 270, GlassEase.Back, dealAt, dealPending, GlassKind.Move);
             dealPending = false;
-            double scale = k >= 1 ? 1 : .94 + .06 * k;
-            var pose = k >= 1 ? Matrix.Identity : Matrix.CreateTranslation((box.Width - box.Width * scale) / 2, 10 * (1 - k)) * Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2 - (box.Width - box.Width * scale) / 2, 0);
+            double press = tween.Value("press", Pressed ? 1 : 0, 60, GlassEase.Out, now, GlassKind.Look);
+            double scale = (k >= 1 ? 1 : .94 + .06 * k) * (1 - .035 * press);
+            var pose = k >= 1 && press <= .001 ? Matrix.Identity : Matrix.CreateTranslation((box.Width - box.Width * scale) / 2, 10 * (1 - k)) * Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2 - (box.Width - box.Width * scale) / 2, 0);
             if (layers.RenderTransform is MatrixTransform m && m.Matrix == pose) return;
             layers.RenderTransform = new MatrixTransform(pose);
         }
