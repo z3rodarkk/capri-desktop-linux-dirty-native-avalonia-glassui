@@ -381,9 +381,12 @@ namespace CapriDesktop
         internal void GlassRoute(string page)
         {
             if (mainframe != null) { mainframe.OpenPage(page); return; }
-            if (GlassFrame && (page == "main" || page == "home")) { OpenMainframe(); glassHome?.ShowTab(0); return; }
-            if (glassHome != null && (page == "main" || page == "home")) { glassHome.ShowTab(0); return; }
-            OpenMainframe();
+            if (page == "main" || page == "home")
+            {
+                if (GlassFrame) { OpenMainframe(); if (glassHome != null) glassHome.ShowTab(0); return; }
+                if (glassHome != null) { glassHome.ShowTab(0); return; }
+            }
+            if (GlassFrame) OpenLegacyMainframe(); else OpenMainframe();
             if (mainframe != null) mainframe.OpenPage(page);
         }
         private GlassHomeSheet glassHome;

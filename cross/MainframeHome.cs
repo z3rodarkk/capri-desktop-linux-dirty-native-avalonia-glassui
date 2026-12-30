@@ -557,7 +557,8 @@ namespace CapriDesktop
             sampled = true;
         }
 
-        // The picked tab; HOME is the only glass page so far, the other three open her legacy page.
+        // The picked tab; HOME is the only glass page so far, so the other three just move her nav
+        // highlight until their pages are ported.
         internal int Tab { get { return tabIndex; } }
         internal GlassNavRule NavBar { get { return navRule; } }
         internal GlassTab TabAt(int index) { return tabs[index]; }
@@ -565,7 +566,6 @@ namespace CapriDesktop
         {
             index = ((index % 4) + 4) % 4;
             Pick(index);
-            if (index != 0 && Program.Smoke == null) pet.GlassRoute(index == 1 ? "main" : index == 2 ? "mods" : "settings");
         }
         private void Pick(int index)
         {
