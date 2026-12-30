@@ -85,9 +85,8 @@ namespace CapriDesktop
         }
         public GlassCallsPortrait()
         {
-            Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
+            Focusable = false; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) Focus(); };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
         }
@@ -216,8 +215,6 @@ namespace CapriDesktop
             MainframeTheme.GlassTyper.Draw(context, Live ? clockText : "--:--", ClockFont, goldBrush, new Rect(309, 190, 112, 15), TextAlignment.Right);
             if (hov > .001)
                 context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb((byte)Math.Round(32 * hov), cyan.R, cyan.G, cyan.B)), 2.5), new Rect(1.25, 1.25, box.Width - 2.5, box.Height - 2.5));
-            if (IsKeyboardFocusWithin)
-                context.DrawRectangle(null, new Pen(cyanBrush, 1), new Rect(2.5, 2.5, box.Width - 5, box.Height - 5));
         }
     }
 
