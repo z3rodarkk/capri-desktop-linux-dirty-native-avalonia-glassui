@@ -303,6 +303,30 @@ namespace CapriDesktop
                     if (CountLit(shapes, new PixelRect(18, 62, 8, 8)) != 0) throw new Exception("A glass rim was solid in its middle.");
                 }
                 checks.Add("PASS glass shapes: cut corners, hollow rims, ellipses and brackets all render");
+                // A cut button's rim is one even thickness all the way round its left side, even when the
+                // button sits on a fractional pixel: a rim built as one figure ramps along the height.
+                {
+                    var rimButton = new GlassButton { Style = GlassButtonStyle.KSmall, Text = "HIDE", Width = 70, Height = 24 };
+                    var rimHost = new Canvas { Width = 76, Height = 24 };
+                    Canvas.SetLeft(rimButton, 3.8); Canvas.SetTop(rimButton, 0);
+                    rimHost.Children.Add(rimButton);
+                    rimHost.Measure(new Size(76, 24)); rimHost.Arrange(new Rect(0, 0, 76, 24));
+                    using var rimShot = new RenderTargetBitmap(new PixelSize(76, 24), new Vector(96, 96));
+                    rimShot.Render(rimHost);
+                    int low = int.MaxValue, high = 0;
+                    for (int y = 8; y < 16; y++)
+                    {
+                        int most = 0;
+                        byte[] row = new byte[4 * 4];
+                        var pin = System.Runtime.InteropServices.GCHandle.Alloc(row, System.Runtime.InteropServices.GCHandleType.Pinned);
+                        try { rimShot.CopyPixels(new PixelRect(2, y, 4, 1), pin.AddrOfPinnedObject(), row.Length, 16); }
+                        finally { pin.Free(); }
+                        for (int i = 0; i < 4; i++) most = Math.Max(most, row[i * 4 + 3]);
+                        low = Math.Min(low, most); high = Math.Max(high, most);
+                    }
+                    if (low < 40 || high - low > 12) throw new Exception("A cut button's left rim is uneven down its side: " + low + " to " + high + " alpha.");
+                }
+                checks.Add("PASS glass rim edge: a cut button on a fractional pixel keeps one even rim down its left side");
                 if (GlassIcons.Count != 38) throw new Exception("The glass icon set has " + GlassIcons.Count + " icons, not 38.");
                 string[] wanted = { "apps", "mods", "sliders", "computer", "scan", "weather", "hourglass", "games", "music", "clips", "code", "files", "maker", "brain", "gifs", "holo", "full", "camera", "room", "phone", "call", "skin", "spark", "face", "you", "wave", "moves", "keys", "shard", "trash", "eye", "habits", "speaker", "search", "quiet", "mic", "minimize", "close" };
                 foreach (string name in wanted) if (!GlassIcons.Has(name)) throw new Exception("The glass icon set is missing " + name + ".");
@@ -953,7 +977,9 @@ namespace CapriDesktop
                 g.SetFillRule(FillRule.EvenOdd);
                 g.BeginFigure(new Point(b.X, b.Y), true);
                 g.LineTo(new Point(b.Right, b.Y)); g.LineTo(new Point(b.Right, b.Bottom - c)); g.LineTo(new Point(b.Right - c, b.Bottom)); g.LineTo(new Point(b.X, b.Bottom));
-                g.LineTo(new Point(b.X + w, b.Y + w)); g.LineTo(new Point(b.X + w, b.Bottom - w)); g.LineTo(new Point(b.Right - d, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Bottom - d)); g.LineTo(new Point(b.Right - w, b.Y + w)); g.LineTo(new Point(b.X + w, b.Y + w));
+                g.EndFigure(true);
+                g.BeginFigure(new Point(b.X + w, b.Y + w), true);
+                g.LineTo(new Point(b.X + w, b.Bottom - w)); g.LineTo(new Point(b.Right - d, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Bottom - d)); g.LineTo(new Point(b.Right - w, b.Y + w));
                 g.EndFigure(true);
             }
             return path;
@@ -967,7 +993,9 @@ namespace CapriDesktop
                 g.SetFillRule(FillRule.EvenOdd);
                 g.BeginFigure(new Point(b.X + c, b.Y), true);
                 g.LineTo(new Point(b.Right, b.Y)); g.LineTo(new Point(b.Right, b.Bottom)); g.LineTo(new Point(b.X, b.Bottom)); g.LineTo(new Point(b.X, b.Y + c));
-                g.LineTo(new Point(b.X + w, b.Y + d)); g.LineTo(new Point(b.X + w, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Y + w)); g.LineTo(new Point(b.X + d, b.Y + w));
+                g.EndFigure(true);
+                g.BeginFigure(new Point(b.X + w, b.Y + d), true);
+                g.LineTo(new Point(b.X + w, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Bottom - w)); g.LineTo(new Point(b.Right - w, b.Y + w)); g.LineTo(new Point(b.X + d, b.Y + w));
                 g.EndFigure(true);
             }
             return path;
