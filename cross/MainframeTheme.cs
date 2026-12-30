@@ -1900,7 +1900,6 @@ namespace CapriDesktop
                 context.DrawGeometry(new SolidColorBrush(MainframeTheme.GlassCyanAsColor()), null, MainframeTheme.Poly(cx, cy - 2.5, cx + 2.5, cy, cx, cy + 2.5, cx - 2.5, cy));
             }
             MainframeTheme.TrackedText(context, Text, new Rect(0, box.Height - 20, box.Width, 12), new SolidColorBrush(ink), 12, MainframeTheme.Label, 12 * .16, FontWeight.Bold, TextAlignment.Center);
-            if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(MainframeTheme.GlassCyan, 1), new Rect(1, 1, box.Width - 2, box.Height - 2));
         }
     }
 
