@@ -3174,6 +3174,7 @@ namespace CapriDesktop
             help.Items.Add(copyErrors);
             help.Items.Add(helpPage);
             help.Items.Add(discord);
+            help.Items.Add(PrivacyMenu());
             help.Items.Add(update);
             MenuItem quit = Tipped(new MenuItem { Header = "Quit Capri" }, "Close her until you start her again");
             quit.Click += Guarded(delegate { Quit(); });
@@ -3216,6 +3217,45 @@ namespace CapriDesktop
             menu.Items.Add(quit);
             menu.Opening += delegate { if (OperatingSystem.IsLinux() && Program.Smoke == null) InputReady(); Sync(); hideItem.Header = Away ? "Show Capri" : "Hide Capri"; };
             return menu;
+        }
+
+        private MenuItem PrivacyMenu()
+        {
+            MenuItem privacy = new MenuItem { Header = "Privacy settings" };
+            ToolTip.SetTip(privacy, "Choose where Capri can connect");
+            privacy.Items.Add(new MenuItem { Header = "Offline" });
+            privacy.SubmenuOpened += delegate { Program.Guard(delegate { FillPrivacyMenu(privacy); }); };
+            return privacy;
+        }
+
+        internal void FillPrivacyMenu(MenuItem menu)
+        {
+            menu.Items.Clear();
+            MenuItem offline = new MenuItem { Header = "Offline", ToggleType = MenuItemToggleType.CheckBox, IsChecked = NetGate.Offline };
+            ToolTip.SetTip(offline, "Stop all outside connections. Local connections still work.");
+            offline.Click += Guarded(delegate { NetGate.Offline = !NetGate.Offline; });
+            menu.Items.Add(offline);
+            foreach (NetPlace[] group in new[] { NetGate.Places, NetGate.Groups })
+            {
+                menu.Items.Add(new Separator());
+                foreach (NetPlace place in group)
+                {
+                    string id = place.Id;
+                    MenuItem item = new MenuItem { Header = place.Name, ToggleType = MenuItemToggleType.CheckBox, IsChecked = id == "points" ? PointsOn : NetGate.On(id) };
+                    ToolTip.SetTip(item, place.Sends);
+                    item.Click += Guarded(delegate { if (id == "points") SetPointsOn(!PointsOn); else NetGate.Set(id, !NetGate.On(id)); });
+                    menu.Items.Add(item);
+                }
+            }
+            string[] seen = NetGate.Seen();
+            if (seen.Length > 0) menu.Items.Add(new Separator());
+            foreach (string host in seen)
+            {
+                string id = host;
+                MenuItem item = new MenuItem { Header = id, ToggleType = MenuItemToggleType.CheckBox, IsChecked = NetGate.On(id) };
+                item.Click += Guarded(delegate { NetGate.Set(id, !NetGate.On(id)); });
+                menu.Items.Add(item);
+            }
         }
 
         private void Sync()

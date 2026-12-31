@@ -855,13 +855,18 @@ namespace CapriDesktop
                 Func<MenuItem, string> menuHeaders = delegate(MenuItem parent) { List<string> headers = new List<string>(); foreach (object row in parent.Items) if (row is MenuItem item) headers.Add(item.Header as string); return string.Join(" | ", headers); };
                 MenuItem moveMenu = menuRow(pet.ContextMenu.Items, "Move"), helpMenu = menuRow(pet.ContextMenu.Items, "Help"), sizeMenu = menuRow(pet.ContextMenu.Items, "Size");
                 MenuItem danceToMusic = moveMenu == null ? null : menuRow(moveMenu.Items, "Dance to music");
-                if (danceToMusic == null || moveMenu.Items.IndexOf(danceToMusic) + 1 != moveMenu.Items.IndexOf(menuRow(moveMenu.Items, "Dance")) || helpMenu == null || menuHeaders(helpMenu) != "Report a problem | Copy error details | Help page | Join the Discord | Check for updates" || sizeMenu == null || menuHeaders(sizeMenu) != string.Join(" | ", Pet.MenuSizeNames) || menuHeaders(sizeMenu) != "Small | Medium | Large | Huge | Giant")
+                if (danceToMusic == null || moveMenu.Items.IndexOf(danceToMusic) + 1 != moveMenu.Items.IndexOf(menuRow(moveMenu.Items, "Dance")) || helpMenu == null || menuHeaders(helpMenu) != "Report a problem | Copy error details | Help page | Join the Discord | Privacy settings | Check for updates" || sizeMenu == null || menuHeaders(sizeMenu) != string.Join(" | ", Pet.MenuSizeNames) || menuHeaders(sizeMenu) != "Small | Medium | Large | Huge | Giant")
                     throw new Exception("Her right-click menu lost a Windows row: Move " + (moveMenu == null ? "missing" : menuHeaders(moveMenu)) + " / Help " + (helpMenu == null ? "missing" : menuHeaders(helpMenu)) + " / Size " + (sizeMenu == null ? "missing" : menuHeaders(sizeMenu)));
+                MenuItem privacyMenu = menuRow(helpMenu.Items, "Privacy settings");
+                pet.FillPrivacyMenu(privacyMenu);
+                if (privacyMenu == null || privacyMenu.Items.Count < 3 + NetGate.Places.Length + NetGate.Groups.Length || ((MenuItem)privacyMenu.Items[0]).IsChecked != NetGate.Offline || ((MenuItem)privacyMenu.Items[2]).IsChecked != (NetGate.Places[0].Id == "points" ? pet.PointsOn : NetGate.On(NetGate.Places[0].Id)))
+                    throw new Exception("Her Privacy settings menu lost the offline switch or a connection.");
+                checks.Add("PASS right-click menu: Privacy settings sits under Help with Offline and every outside connection switch");
                 danceToMusic.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 bool menuDanceOff = pet.Saved.NoDance;
                 danceToMusic.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
                 if (!menuDanceOff || pet.Saved.NoDance) throw new Exception("Move > Dance to music didn't switch dancing to music off and back on.");
-                checks.Add("PASS right-click menu: Move > Dance to music sits before Dance and switches it, Help has Report a problem first, then Copy error details, Help page, Join the Discord and Check for updates, and Size lists Windows' five sizes");
+                checks.Add("PASS right-click menu: Move > Dance to music sits before Dance and switches it, Help has Report a problem first, then Copy error details, Help page, Join the Discord, Privacy settings and Check for updates, and Size lists Windows' five sizes");
                 bool checkInsNew = pet.CheckIns && pet.CheckInsShown && pet.PopPace == 1 && pet.PopsPicked == "Sometimes";
                 pet.SetPopPace(2);
                 bool popsOften = pet.Saved.PopPace == 2 && pet.PopsPicked == "Often";
