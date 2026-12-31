@@ -1054,6 +1054,7 @@ namespace CapriDesktop
             Hands.LevelOf = LevelOf;
             Hands.SetLevel = SetLevel;
             Hands.SettingAction = delegate(ToolArguments args) { return SettingAction(args.Action); };
+            SetUpPace();
             if (Program.Smoke == null)
             {
                 if (OperatingSystem.IsMacOS() || ComputerJobs.Supported) ComputerJobs.Attach(Brain);
@@ -1190,7 +1191,7 @@ namespace CapriDesktop
             frames.Tick += delegate { Program.Guard(Tick); };
             // Closing her while held must not leave the frame timer moving a closed window.
             if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, _) => StopHearing();
-            Closed += delegate { StopHearing(); Favourites.StopAndSave(); StopWebsiteChecks(); StopRemote(); StopMailWatch(); StopNativeListening(); Unhold(); pressed = dragging = dragPending = false; frames.Stop(); Desk.Dispose(); Screens.Changed -= BindDesktopScreens; };
+            Closed += delegate { StopHearing(); Favourites.StopAndSave(); StopWebsiteChecks(); StopRemote(); StopMailWatch(); StopNativeListening(); Unhold(); pressed = dragging = dragPending = false; frames.Stop(); if (pacer != null) pacer.Stop(); Desk.Dispose(); Screens.Changed -= BindDesktopScreens; };
             desktop.ShutdownRequested += delegate(object sender, ShutdownRequestedEventArgs e)
             {
                 bool on = Saved.RemoteOn;
@@ -2443,24 +2444,24 @@ namespace CapriDesktop
             // spot instead of starting over.
             if (!Opaque(this.PointToClient(cursor))) return;
             double now = Now;
-            bool turned = Turned(cursor.X, ref petX, ref petWay, petTurns, now) | Turned(cursor.Y, ref petY, ref petRise, petRises, now);
-            if (!turned || (petTurns.Count < 3 && petRises.Count < 3) || (now - petAt < 20 && !Sulking)) return;
+            bool turned = Turned(cursor.X, ref petX, ref petWay, petTurns, now, PatReach, PatWithin) | Turned(cursor.Y, ref petY, ref petRise, petRises, now, PatReach, PatWithin);
+            if (!turned || (petTurns.Count < PatNeeded && petRises.Count < PatNeeded) || (now - petAt < 20 && !Sulking)) return;
             ForgetStroke();
             petAt = now;
             Petted();
         }
 
         // Side to side or up and down: a turn after at least 6 px each way counts, and three on one axis inside 2 s make a pat.
-        private static bool Turned(int at, ref int from, ref int way, List<double> turns, double now)
+        private static bool Turned(int at, ref int from, ref int way, List<double> turns, double now, int reach = 6, double within = 2)
         {
             int moved = at - from;
-            if (Math.Abs(moved) < 6) return false;
+            if (Math.Abs(moved) < reach) return false;
             int heading = Math.Sign(moved);
             from = at;
             bool turned = way != 0 && heading != way;
             if (turned) turns.Add(now);
             way = heading;
-            turns.RemoveAll(time => now - time > 2);
+            turns.RemoveAll(time => now - time > within);
             return turned;
         }
 
@@ -3897,6 +3898,9 @@ namespace CapriDesktop
                 case "language": return Math.Max(0, Array.IndexOf(Hands.StepsOf(name), TheirLanguage));
                 case "reply_language": return Saved.ReplyLanguage == null ? 0 : Math.Max(0, Array.IndexOf(Hands.StepsOf(name), Saved.ReplyLanguage));
                 case "typing_sound": return Math.Max(0, Math.Min(2, Saved.Typing));
+                case "perch_fps": return Math.Max(0, Array.IndexOf(Hands.ValuesFor(name), PerchFps));
+                case "power_saver": return PowerSaver;
+                case "pat_stroke": return PatStroke;
                 default: return -1;
             }
         }
@@ -3942,6 +3946,9 @@ namespace CapriDesktop
                 case "language": SetLanguage(Hands.StepsOf(name)[step]); break;
                 case "reply_language": SetReplyLanguage(Hands.StepsOf(name)[step]); break;
                 case "typing_sound": SetTypingMode(step); break;
+                case "perch_fps": SetPerchFps(Hands.ValuesFor(name)[step]); break;
+                case "power_saver": SetPowerSaver(step); break;
+                case "pat_stroke": SetPatStroke(step); break;
             }
             Sync();
             return null;
@@ -7976,6 +7983,9 @@ namespace CapriDesktop
             [DataMember] internal string RemoteHost;
             [DataMember(EmitDefaultValue = false)] internal string HistoryRetention;
             [DataMember(EmitDefaultValue = false)] internal bool OmarchyBridge;
+            [DataMember(EmitDefaultValue = false)] internal int? PerchFps;
+            [DataMember(EmitDefaultValue = false)] internal int? PowerSaver;
+            [DataMember(EmitDefaultValue = false)] internal int PatStroke;
         }
 
         private static ProviderModelPick[] RecoveredProviderModels(Settings saved, ProviderModelPick[] remembered, string folder)
@@ -8045,6 +8055,9 @@ namespace CapriDesktop
                     saved.SidecarHistoryRetention = newer.HistoryRetention;
                 }
                 if (!saved.OmarchyBridge && newer.OmarchyBridge) saved.OmarchyBridge = true;
+                if (saved.PerchFps == null && newer.PerchFps != null) saved.PerchFps = newer.PerchFps;
+                if (saved.PowerSaver == null && newer.PowerSaver != null) saved.PowerSaver = newer.PowerSaver;
+                if (saved.PatStroke == 0 && newer.PatStroke != 0) saved.PatStroke = newer.PatStroke;
             }
             if (saved != null && newer != null && !saved.NoChimes && !saved.NoChimeSent && !saved.NoChimeHeard && !saved.NoChimeListening && saved.ChimeVolume <= 0 && saved.ChimeSet == null)
             {
@@ -8101,7 +8114,7 @@ namespace CapriDesktop
                 MaxUntil = saved.MaxUntil, MaxKind = saved.MaxKind, MaxCode = saved.MaxCode, MaxBrain = saved.MaxBrain,
                 NoChimes = saved.NoChimes, NoChimeSent = saved.NoChimeSent, NoChimeHeard = saved.NoChimeHeard, NoChimeListening = saved.NoChimeListening, ChimeVolume = saved.ChimeVolume, ChimeSet = saved.ChimeSet, VoiceProvider = saved.VoiceProvider, LocalVoiceUrl = saved.LocalVoiceUrl, LocalVoiceModel = saved.LocalVoiceModel, LocalVoiceName = saved.LocalVoiceName, LocalVoiceFormat = saved.LocalVoiceFormat, FishVoiceId = saved.FishVoiceId, OpenAiVoiceId = saved.OpenAiVoiceId, BrainServer = saved.BrainServer, ServerModel = saved.ServerModel,
                 MainframeSize = saved.MainframeSize, MainframeColours = saved.MainframeColours, MainframeMotion = saved.MainframeMotion, AdvancedSettings = saved.AdvancedSettings, MemorySize = saved.MemorySize, ReplyLength = saved.ReplyLength, BrainTier = saved.BrainTier, NoAi = saved.NoAi, BrainProvider = saved.BrainProvider, ProviderModels = saved.ProviderModels, ProviderEndpoints = saved.ProviderEndpoints, FreeModel = saved.FreeModel, PaidModel = saved.PaidModel, SpeechModel = saved.SpeechModel,
-                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, LiteChecklist = saved.LiteChecklist, PngOnly = saved.PngOnly, LiteBefore = saved.LiteBefore?.Copy(), RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention, OmarchyBridge = saved.OmarchyBridge };
+                CareSwitches = saved.CareSwitches, CareTimes = saved.CareTimes, CareNight = saved.CareNight, NoHeadPats = saved.NoHeadPats, LegacyStand = saved.LegacyStand, NoFollowUps = saved.NoFollowUps, NoKeepAwake = saved.NoKeepAwake, ListenCapriHold = saved.ListenCapriHold, ListenCapriHoldContext = saved.ListenCapriHoldContext, Vault = saved.Vault, NoHuskVerbosity = saved.NoHuskVerbosity, HuskMode = saved.HuskMode, ThinkingPicks = saved.ThinkingPicks, MusicApp = saved.MusicApp, Lite = saved.Lite, LiteWatch = saved.LiteWatch, LiteChecklist = saved.LiteChecklist, PngOnly = saved.PngOnly, LiteBefore = saved.LiteBefore?.Copy(), RemoteOn = saved.RemoteOn, RemoteHost = string.IsNullOrWhiteSpace(saved.RemoteHost) ? RemoteLink.DefaultHost : saved.RemoteHost, HistoryRetention = saved.HistoryRetention ?? saved.SidecarHistoryRetention, OmarchyBridge = saved.OmarchyBridge, PerchFps = saved.PerchFps, PowerSaver = saved.PowerSaver, PatStroke = saved.PatStroke };
         }
 
         internal static string ProviderKind(Settings saved, string inferred)
