@@ -152,7 +152,8 @@ namespace CapriDesktop
                     int x = EyeX[e] - CropX, y = EyeY[e] - CropY, w = EyeW[e], h = EyeH[e];
                     var layer = new EyeLayer { X = x, Y = y, W = w, H = h };
                     byte[] box = new byte[w * h * 4];
-                    Array.Copy(sourcePixels, (y * CropW + x) * 4, box, 0, box.Length);
+                    for (int row = 0; row < h; row++)
+                        Buffer.BlockCopy(sourcePixels, ((y + row) * CropW + x) * 4, box, row * w * 4, w * 4);
                     bool[] open = new bool[w * h];
                     int sumX = 0, sumY = 0, count = 0;
                     for (int i = 0; i < w * h; i++)

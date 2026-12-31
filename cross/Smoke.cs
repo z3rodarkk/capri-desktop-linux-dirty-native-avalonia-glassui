@@ -496,10 +496,10 @@ namespace CapriDesktop
                     MainframeTheme.UseMotion(GlassMotionMode.Full);
                     eyes.Aim(new Point(430, 110));
                     byte[] lookRight = Eyes(false);
-                    if (eyes.GazeLeft.X <= .5 || Shift(center, lookRight) < 40) throw new Exception("The CALLS portrait eyes did not follow the cursor right: gaze " + eyes.GazeLeft + " diff " + Shift(center, lookRight));
+                    if (eyes.GazeLeft.X <= .5 || Shift(center, lookRight) < 1200) throw new Exception("The CALLS portrait eyes did not follow the cursor right: gaze " + eyes.GazeLeft + " diff " + Shift(center, lookRight));
                     eyes.Aim(new Point(10, 110));
                     byte[] lookLeft = Eyes(false);
-                    if (eyes.GazeLeft.X >= -.5 || Shift(lookRight, lookLeft) < 60) throw new Exception("The CALLS portrait eyes did not follow the cursor left: gaze " + eyes.GazeLeft + " diff " + Shift(lookRight, lookLeft));
+                    if (eyes.GazeLeft.X >= -.5 || Shift(lookRight, lookLeft) < 1200) throw new Exception("The CALLS portrait eyes did not follow the cursor left: gaze " + eyes.GazeLeft + " diff " + Shift(lookRight, lookLeft));
                     MainframeTheme.UseMotion(GlassMotionMode.Off);
                     eyes.Aim(new Point(219, 110));
                     byte[] offCenter = Eyes(false);
