@@ -135,6 +135,9 @@
     <EmbeddedResource Include="../assets/words/*.txt" LogicalName="Capri.Words.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../assets/cursor.png" LogicalName="Capri.Cursor.png" />
     <EmbeddedResource Include="../assets/holocall/idle.png" LogicalName="Capri.Holocall.idle.png" />
+    <EmbeddedResource Include="../assets/holocall/idle-no-eyes.png" LogicalName="Capri.Holocall.idle-no-eyes.png" />
+    <EmbeddedResource Include="../assets/holocall/eyeball-left.svg" LogicalName="Capri.Holocall.eyeball-left.svg" />
+    <EmbeddedResource Include="../assets/holocall/eyeball-right.svg" LogicalName="Capri.Holocall.eyeball-right.svg" />
     <AvaloniaResource Include="../assets/fonts/CapriMainframe-Bold.ttf" Link="Assets/CapriMainframe-Bold.ttf" />
     <AvaloniaResource Include="../assets/fonts/ShareTechMono-Regular.ttf" Link="Assets/ShareTechMono-Regular.ttf" />
     <AvaloniaResource Include="../assets/fonts/Rajdhani-*.ttf" Link="Assets/%(Filename)%(Extension)" />

@@ -161,8 +161,10 @@ namespace CapriDesktop
         private string pickedId = "computer";
         private string recent = "";
         private readonly DispatcherTimer sampleClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2000) };
+        private readonly DispatcherTimer eyeClock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         private readonly ResourceSampler sampler = new ResourceSampler();
-        private bool sampling, closed, sampled, risen;
+        private bool sampling, closed, sampled, risen, shown;
+        private GlassPic facePic;
         private readonly List<Control> cardSection = new List<Control>(), usingSection = new List<Control>(), toolsSection = new List<Control>(), homeContent = new List<Control>();
         private readonly GlassTween rise;
         private GlassCaption titleCaption;
@@ -189,11 +191,22 @@ namespace CapriDesktop
             calls.Changed += delegate { if (Program.Smoke != null) calls.InvalidateVisual(); };
             calls.IsVisible = false;
             sampleClock.Tick += delegate { Program.Guard(Sample); };
+            eyeClock.Tick += delegate
+            {
+                if (facePic == null || closed || tabIndex == 1) { eyeClock.Stop(); return; }
+                if (MainframeTheme.MotionOff) { eyeClock.Stop(); if (facePic.Step(Environment.TickCount, true)) facePic.InvalidateVisual(); return; }
+                Program.Guard(() => { if (facePic.Step(Environment.TickCount)) facePic.InvalidateVisual(); });
+            };
             AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) Program.Guard(() => { if (CycleKeys(e)) e.Handled = true; }); }, RoutingStrategies.Tunnel);
             // The first read is synchronous so the USING numbers are there the moment she shows.
             Program.Guard(Sample);
-            Opened += delegate { Fit(Wide, Tall, 1); sampleClock.Start(); Rise(); };
-            Closed += delegate { closed = true; sampleClock.Stop(); };
+            Opened += delegate
+            {
+                Fit(Wide, Tall, 1); sampleClock.Start(); Rise(); shown = true;
+                if (Program.GlassShot != null) return;
+                if (tabIndex != 1 && !MainframeTheme.MotionOff) eyeClock.Start();
+            };
+            Closed += delegate { closed = true; shown = false; sampleClock.Stop(); eyeClock.Stop(); };
             Fit(Wide, Tall, 1);
         }
 
@@ -303,8 +316,9 @@ namespace CapriDesktop
         {
             card = new GlassCard();
             At(Page, card, 68, 270, 438, 162.4);
-            var pic = new GlassPic { Tag = "CAPRI" };
-            At(Page, pic, 78, 280, 100, 110);
+            facePic = new GlassPic { Tag = "CAPRI", Face = true };
+            if (Program.GlassShot == null) facePic.ScreenPointer = delegate { try { return pet.MouseAt != null ? pet.MouseAt() : pet.Desk.Pointer(); } catch (Exception) { return null; } };
+            At(Page, facePic, 78, 280, 100, 110);
             character = At(Page, new GlassCaption { Text = "CAPRI", Size = 14, Track = 14 * .12, Font = MainframeTheme.Title, Ink = MainframeTheme.GlassRed }, 192, 282, 160, 17.5);
             // The title badge, like Windows' [NETRUNNER]: a red-inset chip beside her name.
             double nameW = MainframeTheme.TextWidth("CAPRI", 14, MainframeTheme.Title, 14 * .12);
@@ -590,6 +604,9 @@ namespace CapriDesktop
             if (navRule != null) navRule.Slide(106 + index * 92 + 16 - CropX);
             ShowHome(index != 1);
             if (calls != null) { if (index == 1) calls.Enter(Environment.TickCount); else calls.Leave(); }
+            bool eyes = shown && !closed && index != 1 && !MainframeTheme.MotionOff && Program.GlassShot == null;
+            if (eyes) { if (!eyeClock.IsEnabled) eyeClock.Start(); }
+            else eyeClock.Stop();
         }
 
         // Q and E cycle the tabs, like Windows' Handle2: plain keys only, and never while a text box
@@ -610,6 +627,8 @@ namespace CapriDesktop
             return false;
         }
         internal GlassCallsPage Calls { get { return calls; } }
+        internal GlassPic FacePic { get { return facePic; } }
+        internal bool EyeTicking { get { return eyeClock.IsEnabled; } }
 
         // Puts her live state on the card and the title pill, like the old GlassHomeSheet's Sync.
         internal void Sync()
@@ -656,6 +675,9 @@ namespace CapriDesktop
                 maxBar.InvalidateVisual();
             }
             else { maxBar.Progress = 0; maxBar.InvalidateVisual(); maxNote.Text = ""; }
+            bool eyes = shown && !closed && tabIndex != 1 && !MainframeTheme.MotionOff && Program.GlassShot == null;
+            if (eyes) { if (!eyeClock.IsEnabled) eyeClock.Start(); }
+            else eyeClock.Stop();
         }
 
         internal string BrainLabel { get { return brain.Text; } }

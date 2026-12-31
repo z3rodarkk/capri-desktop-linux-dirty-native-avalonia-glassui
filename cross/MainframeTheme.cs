@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -1328,6 +1330,149 @@ namespace CapriDesktop
         internal void Forget(string key) { Track track; if (tracks.TryGetValue(key, out track)) { track.End = double.NegativeInfinity; tracks.Remove(key); } }
     }
 
+    internal sealed class GlassEyeball
+    {
+        private sealed class Part
+        {
+            internal Geometry Shape;
+            internal IBrush Ink;
+        }
+        private readonly Part[] parts;
+        private readonly double view, angle, cx, cy;
+        private GlassEyeball(Part[] parts, double view, double angle, double cx, double cy)
+        {
+            this.parts = parts; this.view = view; this.angle = angle; this.cx = cx; this.cy = cy;
+        }
+        internal static GlassEyeball Load(string name)
+        {
+            try
+            {
+                using (Stream stream = typeof(GlassEyeball).Assembly.GetManifestResourceStream("Capri.Holocall.eyeball-" + name + ".svg"))
+                {
+                    if (stream == null) return null;
+                    XDocument doc = XDocument.Load(stream);
+                    XNamespace ns = "http://www.w3.org/2000/svg";
+                    double view = 96;
+                    string box = (string)doc.Root.Attribute("viewBox");
+                    if (!string.IsNullOrEmpty(box))
+                    {
+                        string[] bits = box.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (bits.Length == 4) double.TryParse(bits[2], NumberStyles.Float, CultureInfo.InvariantCulture, out view);
+                    }
+                    double angle = 0, cx = view / 2, cy = view / 2;
+                    XElement spin = doc.Descendants(ns + "g").FirstOrDefault(g => g.Attribute("transform") != null);
+                    if (spin != null)
+                    {
+                        string tr = (string)spin.Attribute("transform");
+                        int at = tr.IndexOf("rotate(", StringComparison.Ordinal);
+                        if (at >= 0)
+                        {
+                            string inner = tr.Substring(at + 7).TrimEnd(')');
+                            string[] bits = inner.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                            if (bits.Length >= 3 && double.TryParse(bits[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double a)
+                                && double.TryParse(bits[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
+                                && double.TryParse(bits[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double y)) { angle = a; cx = x; cy = y; }
+                        }
+                    }
+                    var list = new List<Part>();
+                    foreach (XElement path in doc.Descendants(ns + "path"))
+                    {
+                        string d = (string)path.Attribute("d"), fill = (string)path.Attribute("fill");
+                        if (string.IsNullOrEmpty(d) || string.IsNullOrEmpty(fill)) continue;
+                        PathGeometry shape = PathGeometry.Parse(d);
+                        if (string.Equals((string)path.Attribute("fill-rule"), "evenodd", StringComparison.OrdinalIgnoreCase)) shape.FillRule = FillRule.EvenOdd;
+                        list.Add(new Part { Shape = shape, Ink = new SolidColorBrush(Color.Parse(fill)) });
+                    }
+                    return list.Count > 0 ? new GlassEyeball(list.ToArray(), view, angle, cx, cy) : null;
+                }
+            }
+            catch { return null; }
+        }
+        internal void Draw(DrawingContext context, Rect box)
+        {
+            double rad = angle * Math.PI / 180, scale = Math.Min(box.Width, box.Height) / view;
+            using (context.PushTransform(Matrix.CreateTranslation(box.X, box.Y)))
+            using (context.PushTransform(Matrix.CreateTranslation(-cx, -cy) * Matrix.CreateRotation(rad) * Matrix.CreateTranslation(cx, cy) * Matrix.CreateScale(scale, scale)))
+                foreach (Part part in parts) context.DrawGeometry(part.Ink, null, part.Shape);
+        }
+    }
+
+    internal sealed class GlassFace
+    {
+        internal static readonly GlassFace Left = new GlassFace("left", 442.1, 417.2, 92.1);
+        internal static readonly GlassFace Right = new GlassFace("right", 669.3, 422.6, 109.1);
+        private const double FaceX = 300, FaceY = 210, FaceW = 640, FaceH = 512;
+        private static readonly Point Center = new Point(0, 0);
+        private static Bitmap plate;
+        private static bool loaded;
+        internal readonly GlassEyeball Eye;
+        internal readonly double X, Y, Size;
+        private GlassFace(string name, double x, double y, double size) { Eye = GlassEyeball.Load(name); X = x; Y = y; Size = size; }
+        internal static Bitmap Plate()
+        {
+            if (loaded) return plate;
+            loaded = true;
+            try
+            {
+                using (Stream stream = typeof(GlassFace).Assembly.GetManifestResourceStream("Capri.Holocall.idle-no-eyes.png"))
+                    if (stream != null) plate = new Bitmap(stream);
+            }
+            catch { plate = null; }
+            return plate;
+        }
+        private static Rect FaceBox(Rect box, bool card)
+        {
+            if (card)
+            {
+                double s = Math.Max(box.Width / FaceW, box.Height / FaceH);
+                double w = FaceW * s, h = FaceH * s;
+                return new Rect(box.X + (box.Width - w) * .5, box.Y + (box.Height - h) * .42, w, h);
+            }
+            double scale = box.Width / FaceW;
+            return new Rect(box.X, box.Y + (box.Height - FaceH * scale) * .38, FaceW * scale, FaceH * scale);
+        }
+        internal static Rect EyeBox(Rect box, bool card, int index)
+        {
+            Rect face = FaceBox(box, card);
+            double scale = face.Width / FaceW;
+            GlassFace eye = index == 0 ? Left : Right;
+            return new Rect(face.X + (eye.X - FaceX) * scale, face.Y + (eye.Y - FaceY) * scale, eye.Size * scale, eye.Size * scale);
+        }
+        internal static Point Aim(Point at, Rect box, bool card, int index)
+        {
+            Point middle = EyeBox(box, card, index).Center;
+            double x = (at.X - middle.X) / Math.Max(1, box.Width * .42), y = (at.Y - middle.Y) / Math.Max(1, box.Height * .55);
+            double len = Math.Max(1, Math.Sqrt(x * x + y * y));
+            return new Point(x / len, y / len);
+        }
+        internal static void Draw(DrawingContext context, Rect box, bool card, Color deep)
+        {
+            Draw(context, box, card, deep, Center, Center);
+        }
+        internal static void Draw(DrawingContext context, Rect box, bool card, Color deep, Point gazeLeft, Point gazeRight)
+        {
+            context.FillRectangle(new SolidColorBrush(deep), box);
+            Rect face = FaceBox(box, card);
+            double scale = face.Width / FaceW;
+            DrawEye(context, Left, face, scale, gazeLeft);
+            DrawEye(context, Right, face, scale, gazeRight);
+            Bitmap image = Plate();
+            if (image != null) context.DrawImage(image, new Rect(FaceX, FaceY, FaceW, FaceH), face);
+            else
+            {
+                context.DrawRectangle(new SolidColorBrush(MainframeTheme.GlassA("#481E2C", .7)), null, new Rect(box.X + 20, box.Y + 35, box.Width * .42, box.Height * .6));
+                context.DrawRectangle(new SolidColorBrush(MainframeTheme.GlassA("#2B7E6E", .7)), null, new Rect(box.X + box.Width * .53, box.Y + 35, box.Width * .42, box.Height * .6));
+            }
+        }
+        private static void DrawEye(DrawingContext context, GlassFace eye, Rect face, double scale, Point gaze)
+        {
+            if (eye.Eye == null) return;
+            double size = eye.Size * scale;
+            var at = new Rect(face.X + (eye.X - FaceX) * scale + gaze.X * size * .12, face.Y + (eye.Y - FaceY) * scale + gaze.Y * size * .05, size, size);
+            eye.Eye.Draw(context, at);
+        }
+    }
+
     internal sealed class GlassCard : Control
     {
         internal Color? Rim;
@@ -1933,6 +2078,50 @@ namespace CapriDesktop
     internal sealed class GlassPic : Control
     {
         internal string Tag;
+        internal bool Face;
+        internal Point GazeLeft, GazeRight;
+        internal Point? AimPoint;
+        internal Func<PixelPoint?> ScreenPointer;
+        private double gazeAt = double.NaN;
+        internal void Aim(Point at) { AimPoint = at; Step(Environment.TickCount, true); InvalidateVisual(); }
+        internal bool Step(double now, bool snap = false)
+        {
+            if (!Face) return false;
+            if (!snap && now == gazeAt) return false;
+            double dt = double.IsNaN(gazeAt) ? 16 : Math.Min(80, Math.Max(0, now - gazeAt));
+            Point left = default(Point), right = default(Point);
+            bool off = MainframeTheme.MotionOff;
+            Point at = default(Point);
+            bool has = false;
+            if (!off)
+            {
+                PixelPoint? screen = null;
+                if (ScreenPointer != null) { try { screen = ScreenPointer(); } catch { screen = null; } }
+                if (screen != null && TopLevel.GetTopLevel(this) != null)
+                {
+                    try { at = this.PointToClient(screen.Value); has = true; }
+                    catch (ArgumentException) { }
+                }
+                if (screen == null && AimPoint != null) { at = AimPoint.Value; has = true; }
+                if (has)
+                {
+                    var frame = new Rect(0, 0, Bounds.Width, Bounds.Height);
+                    left = GlassFace.Aim(at, frame, true, 0);
+                    right = GlassFace.Aim(at, frame, true, 1);
+                }
+            }
+            Point nextLeft, nextRight;
+            if (snap || off || !has) { nextLeft = left; nextRight = right; }
+            else
+            {
+                double follow = 1 - Math.Exp(-dt / (IsPointerOver ? 52.0 : 88.0));
+                nextLeft = new Point(GazeLeft.X + (left.X - GazeLeft.X) * follow, GazeLeft.Y + (left.Y - GazeLeft.Y) * follow);
+                nextRight = new Point(GazeRight.X + (right.X - GazeRight.X) * follow, GazeRight.Y + (right.Y - GazeRight.Y) * follow);
+            }
+            bool moved = Math.Abs(nextLeft.X - GazeLeft.X) > .0001 || Math.Abs(nextLeft.Y - GazeLeft.Y) > .0001 || Math.Abs(nextRight.X - GazeRight.X) > .0001 || Math.Abs(nextRight.Y - GazeRight.Y) > .0001;
+            GazeLeft = nextLeft; GazeRight = nextRight; gazeAt = now;
+            return moved;
+        }
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
@@ -1940,18 +2129,28 @@ namespace CapriDesktop
             int look = MainframeTheme.GlassShade;
             Color deep = MainframeTheme.GlassA("#180A10", 1), top = MainframeTheme.GlassA("#FFEE5A52", 1), bottom = MainframeTheme.GlassA("#461428", 1), rimInk = MainframeTheme.GlassA("#F0605A", .94);
             if (look > 0) { deep = MainframeTheme.MapGlass(deep, look); top = MainframeTheme.MapGlass(top, look); bottom = MainframeTheme.MapGlass(bottom, look); rimInk = MainframeTheme.MapGlass(rimInk, look); }
-            context.DrawGeometry(new SolidColorBrush(deep), null, MainframeTheme.CutBottomRight(box, 10));
-            var fade = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Absolute), EndPoint = new RelativePoint(0, box.Height, RelativeUnit.Absolute) };
-            fade.GradientStops.Add(new GradientStop(top, 0));
-            fade.GradientStops.Add(new GradientStop(bottom, 1));
-            context.DrawGeometry(fade, null, MainframeTheme.CutBottomRight(box, 10));
-            context.DrawGeometry(new SolidColorBrush(rimInk), null, MainframeTheme.RimBottomRight(box, 10, 1));
-            if (!string.IsNullOrEmpty(Tag))
+            var cut = MainframeTheme.CutBottomRight(box, 10);
+            if (!Face)
             {
-                var plate = new Rect(0, box.Height - 24, 62, 24);
-                context.FillRectangle(new SolidColorBrush(MainframeTheme.GlassA("#F0605A", .94)), plate);
-                MainframeTheme.TrackedText(context, Tag, new Rect(8, plate.Y + 7, 54, 11), MainframeTheme.GlassDark, 9, MainframeTheme.Label, 9 * .1, FontWeight.Bold, TextAlignment.Left);
+                context.DrawGeometry(new SolidColorBrush(deep), null, cut);
+                var fade = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Absolute), EndPoint = new RelativePoint(0, box.Height, RelativeUnit.Absolute) };
+                fade.GradientStops.Add(new GradientStop(top, 0));
+                fade.GradientStops.Add(new GradientStop(bottom, 1));
+                context.DrawGeometry(fade, null, cut);
             }
+            else
+            {
+                Step(Environment.TickCount);
+                using (context.PushGeometryClip(cut)) GlassFace.Draw(context, box, true, deep, GazeLeft, GazeRight);
+                for (double y = 0; y < box.Height; y += 3) context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(51, 20, 8, 12)), 1), new Point(0, y), new Point(box.Width, y));
+                if (!string.IsNullOrEmpty(Tag))
+                {
+                    var plate = new Rect(0, box.Height - 18, 62, 18);
+                    context.FillRectangle(new SolidColorBrush(rimInk), plate);
+                    MainframeTheme.TrackedText(context, Tag, new Rect(8, plate.Y + 4, 54, 12), MainframeTheme.GlassDark, 10, MainframeTheme.Title, 10 * .18, FontWeight.Bold, TextAlignment.Left);
+                }
+            }
+            context.DrawGeometry(new SolidColorBrush(rimInk), null, MainframeTheme.RimBottomRight(box, 10, 1));
         }
     }
 

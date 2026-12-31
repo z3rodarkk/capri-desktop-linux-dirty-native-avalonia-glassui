@@ -1,14 +1,12 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Avalonia.Threading;
 
 namespace CapriDesktop
@@ -61,18 +59,6 @@ namespace CapriDesktop
         internal static readonly MainframeTheme.GlassFont Status = new MainframeTheme.GlassFont(MainframeTheme.Label, 11, .18, 12.1, true);
         internal static readonly MainframeTheme.GlassFont ClockFont = new MainframeTheme.GlassFont(MainframeTheme.GlassMono, 14, 0, 15, false, FontWeight.Normal);
         private static readonly Color Red = Color.FromArgb(255, 255, 95, 88), Cyan = Color.FromArgb(255, 94, 240, 246), Gold = Color.FromArgb(255, 244, 214, 70), Deep = Color.FromArgb(255, 10, 10, 16);
-        private const int CropW = 640, CropH = 322, CropX = 300, CropY = 282;
-        private static readonly int[] EyeX = { 429, 651 }, EyeY = { 391, 407 }, EyeW = { 129, 148 }, EyeH = { 119, 109 };
-        private sealed class EyeLayer { internal int X, Y, W, H; internal bool[] Move, Clip; }
-        private static Bitmap art;
-        private static bool loaded;
-        private static bool platesReady;
-        private static byte[] sourcePixels, cleanPixels;
-        private static EyeLayer[] eyeLayers;
-        private WriteableBitmap gazeBitmap;
-        private bool gazeDrawn;
-        private int lastDxL, lastDyL, lastDxR, lastDyR;
-        private double gazeAt = double.NaN;
         private readonly GlassTween tween;
         internal bool Live;
         internal string StatusText = "IDLE";
@@ -81,162 +67,25 @@ namespace CapriDesktop
         internal Point? AimPoint;
         internal Func<PixelPoint?> ScreenPointer;
         internal Point GazeLeft, GazeRight;
+        private double gazeAt = double.NaN;
         private bool seen;
         private double liveAt = double.NaN;
         private double statusSeen = double.NaN;
         private int lastSecond = -1;
         private string clockText = "--:--";
-        internal static Bitmap Art()
-        {
-            if (loaded) return art;
-            loaded = true;
-            try
-            {
-                using (Stream stream = typeof(GlassCallsPortrait).Assembly.GetManifestResourceStream("Capri.Holocall.idle.png"))
-                    if (stream != null) art = new Bitmap(stream);
-            }
-            catch { art = null; }
-            return art;
-        }
+        internal static Bitmap Art() { return GlassFace.Plate(); }
         public GlassCallsPortrait()
         {
             Focusable = false; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
-            PointerMoved += (_, e) => { AimPoint = e.GetPosition(this); if (MainframeTheme.MotionOff) InvalidateVisual(); };
+            PointerMoved += (_, e) => { AimPoint = e.GetPosition(this); InvalidateVisual(); };
         }
-        private static bool IsGreen(byte[] p, int i)
-        {
-            int b = p[i], g = p[i + 1], r = p[i + 2], a = p[i + 3];
-            return a > 180 && r < 75 && g > 150 && b >= 35 && b < 164 && g > b + 65;
-        }
-        private static bool IsIris(byte[] p, int i)
-        {
-            int b = p[i], g = p[i + 1], r = p[i + 2];
-            return b > 155 && ((r + 70 < b && g + 40 < b) || Math.Min(r, g) > 150);
-        }
-        private static void Visit(bool[] area, int[] queue, ref int end, int i)
-        {
-            if (area[i]) return;
-            area[i] = true;
-            queue[end++] = i;
-        }
-        private static bool Prepare()
-        {
-            if (platesReady) return cleanPixels != null;
-            platesReady = true;
-            Bitmap image = Art();
-            if (image == null) return false;
-            try
-            {
-                sourcePixels = new byte[CropW * CropH * 4];
-                var pin = GCHandle.Alloc(sourcePixels, GCHandleType.Pinned);
-                try { image.CopyPixels(new PixelRect(CropX, CropY, CropW, CropH), pin.AddrOfPinnedObject(), sourcePixels.Length, CropW * 4); }
-                finally { pin.Free(); }
-                int probe = (109 * CropW + 129) * 4;
-                bool premul = sourcePixels[probe + 1] != 249;
-                if (!premul)
-                    for (int i = 0; i < sourcePixels.Length; i += 4)
-                    {
-                        int a = sourcePixels[i + 3];
-                        if (a == 255) continue;
-                        sourcePixels[i] = (byte)((sourcePixels[i] * a + 127) / 255);
-                        sourcePixels[i + 1] = (byte)((sourcePixels[i + 1] * a + 127) / 255);
-                        sourcePixels[i + 2] = (byte)((sourcePixels[i + 2] * a + 127) / 255);
-                    }
-                cleanPixels = (byte[])sourcePixels.Clone();
-                eyeLayers = new EyeLayer[2];
-                for (int e = 0; e < 2; e++)
-                {
-                    int x = EyeX[e] - CropX, y = EyeY[e] - CropY, w = EyeW[e], h = EyeH[e];
-                    var layer = new EyeLayer { X = x, Y = y, W = w, H = h };
-                    byte[] box = new byte[w * h * 4];
-                    for (int row = 0; row < h; row++)
-                        Buffer.BlockCopy(sourcePixels, ((y + row) * CropW + x) * 4, box, row * w * 4, w * 4);
-                    bool[] open = new bool[w * h];
-                    int sumX = 0, sumY = 0, count = 0;
-                    for (int i = 0; i < w * h; i++)
-                    {
-                        bool green = IsGreen(box, i * 4);
-                        open[i] = !green;
-                        if (IsIris(box, i * 4)) { sumX += i % w; sumY += i / w; count++; }
-                    }
-                    if (count == 0) { cleanPixels = null; return false; }
-                    int cx = sumX / count, cy = sumY / count;
-                    bool[] comp = new bool[w * h];
-                    int[] queue = new int[w * h];
-                    int end = 0;
-                    Visit(comp, queue, ref end, cy * w + cx);
-                    for (int n = 0; n < end; n++)
-                    {
-                        int i = queue[n], px = i % w, py = i / w;
-                        if (px > 0 && open[i - 1]) Visit(comp, queue, ref end, i - 1);
-                        if (px + 1 < w && open[i + 1]) Visit(comp, queue, ref end, i + 1);
-                        if (py > 0 && open[i - w]) Visit(comp, queue, ref end, i - w);
-                        if (py + 1 < h && open[i + w]) Visit(comp, queue, ref end, i + w);
-                    }
-                    layer.Clip = comp;
-                    layer.Move = new bool[w * h];
-                    for (int i = 0; i < w * h; i++)
-                    {
-                        if (!comp[i]) continue;
-                        int at = i * 4;
-                        int b = box[at], g = box[at + 1], r = box[at + 2];
-                        bool iris = IsIris(box, at);
-                        bool soft = !IsGreen(box, at) && b > 90 && b > r + 35 && b > g + 15;
-                        if (!iris && !soft) continue;
-                        layer.Move[i] = true;
-                        int gi = ((y + i / w) * CropW + (x + i % w)) * 4;
-                        cleanPixels[gi] = 0; cleanPixels[gi + 1] = 0; cleanPixels[gi + 2] = 0; cleanPixels[gi + 3] = 255;
-                    }
-                    eyeLayers[e] = layer;
-                }
-                return true;
-            }
-            catch { cleanPixels = null; eyeLayers = null; return false; }
-        }
-        private void EnsureGazeBitmap()
-        {
-            if (gazeBitmap != null || !Prepare()) return;
-            gazeBitmap = new WriteableBitmap(new PixelSize(CropW, CropH), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        }
-        private void PaintGaze(int dxL, int dyL, int dxR, int dyR)
-        {
-            EnsureGazeBitmap();
-            if (gazeBitmap == null) return;
-            byte[] buffer = (byte[])cleanPixels.Clone();
-            int[] dxs = { dxL, dxR }, dys = { dyL, dyR };
-            for (int e = 0; e < 2; e++)
-            {
-                EyeLayer layer = eyeLayers[e];
-                int dx = dxs[e], dy = dys[e];
-                for (int y = 0; y < layer.H; y++)
-                    for (int x = 0; x < layer.W; x++)
-                    {
-                        if (!layer.Clip[y * layer.W + x]) continue;
-                        int sx = x - dx, sy = y - dy;
-                        if (sx < 0 || sx >= layer.W || sy < 0 || sy >= layer.H || !layer.Move[sy * layer.W + sx]) continue;
-                        int gi = ((layer.Y + y) * CropW + (layer.X + x)) * 4;
-                        int si = ((layer.Y + sy) * CropW + (layer.X + sx)) * 4;
-                        buffer[gi] = sourcePixels[si]; buffer[gi + 1] = sourcePixels[si + 1];
-                        buffer[gi + 2] = sourcePixels[si + 2]; buffer[gi + 3] = sourcePixels[si + 3];
-                    }
-            }
-            using (ILockedFramebuffer frame = gazeBitmap.Lock())
-                for (int y = 0; y < CropH; y++)
-                    Marshal.Copy(buffer, y * CropW * 4, IntPtr.Add(frame.Address, y * frame.RowBytes), CropW * 4);
-            lastDxL = dxL; lastDyL = dyL; lastDxR = dxR; lastDyR = dyR; gazeDrawn = true;
-        }
-        private static Point Aim(Point at, Point middle, double w, double h)
-        {
-            double x = (at.X - middle.X) / Math.Max(1, w * .42), y = (at.Y - middle.Y) / Math.Max(1, h * .55);
-            double len = Math.Max(1, Math.Sqrt(x * x + y * y));
-            return new Point(x / len, y / len);
-        }
+        internal void Aim(Point at) { AimPoint = at; UpdateGaze(Environment.TickCount, true); InvalidateVisual(); }
         private bool ReadCursor(out Point at)
         {
-            at = default;
+            at = default(Point);
             PixelPoint? screen = null;
             if (ScreenPointer != null) { try { screen = ScreenPointer(); } catch { screen = null; } }
             if (screen != null && TopLevel.GetTopLevel(this) != null)
@@ -247,39 +96,31 @@ namespace CapriDesktop
             if (AimPoint != null) { at = AimPoint.Value; return true; }
             return false;
         }
-        private static bool SameGaze(Point a, Point b) { return Math.Abs(a.X - b.X) < .0001 && Math.Abs(a.Y - b.Y) < .0001; }
         private bool UpdateGaze(double now, bool snap = false)
         {
             if (!snap && now == gazeAt) return false;
             double dt = double.IsNaN(gazeAt) ? 16 : Math.Min(80, Math.Max(0, now - gazeAt));
-            Point left = default, right = default;
             bool has = ReadCursor(out Point at);
             bool off = MainframeTheme.MotionOff;
+            var frame = new Rect(0, 0, 438, 220);
+            Point left = default(Point), right = default(Point);
             if (has && !off)
             {
-                left = Aim(at, new Point(132.426, 115.124), 438, 220);
-                right = Aim(at, new Point(290.86, 122.64), 438, 220);
+                left = GlassFace.Aim(at, frame, false, 0);
+                right = GlassFace.Aim(at, frame, false, 1);
             }
             Point nextLeft, nextRight;
-            if (snap || off) { nextLeft = left; nextRight = right; }
+            if (snap || off || !has) { nextLeft = left; nextRight = right; }
             else
             {
                 double follow = 1 - Math.Exp(-dt / (IsPointerOver ? 52.0 : 88.0));
                 nextLeft = new Point(GazeLeft.X + (left.X - GazeLeft.X) * follow, GazeLeft.Y + (left.Y - GazeLeft.Y) * follow);
                 nextRight = new Point(GazeRight.X + (right.X - GazeRight.X) * follow, GazeRight.Y + (right.Y - GazeRight.Y) * follow);
             }
-            bool moved = !SameGaze(nextLeft, GazeLeft) || !SameGaze(nextRight, GazeRight);
+            bool moved = Math.Abs(nextLeft.X - GazeLeft.X) > .0001 || Math.Abs(nextLeft.Y - GazeLeft.Y) > .0001 || Math.Abs(nextRight.X - GazeRight.X) > .0001 || Math.Abs(nextRight.Y - GazeRight.Y) > .0001;
             GazeLeft = nextLeft; GazeRight = nextRight; gazeAt = now;
-            int dxL = (int)Math.Round(GazeLeft.X * EyeW[0] * .12), dyL = (int)Math.Round(GazeLeft.Y * EyeW[0] * .05);
-            int dxR = (int)Math.Round(GazeRight.X * EyeW[1] * .12), dyR = (int)Math.Round(GazeRight.Y * EyeW[1] * .05);
-            if (!gazeDrawn || dxL != lastDxL || dyL != lastDyL || dxR != lastDxR || dyR != lastDyR)
-            {
-                PaintGaze(dxL, dyL, dxR, dyR);
-                moved = true;
-            }
             return moved;
         }
-        internal void Aim(Point at) { AimPoint = at; UpdateGaze(Environment.TickCount, true); InvalidateVisual(); }
         internal void SetLive(bool live, double now)
         {
             if (Live == live) return;
@@ -304,113 +145,107 @@ namespace CapriDesktop
         internal void Step(double now)
         {
             double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, Environment.TickCount, GlassKind.Look);
-            bool gaze = UpdateGaze(now);
+            bool gazeMoved = UpdateGaze(now);
             int second = (int)Math.Max(0, Elapsed.TotalSeconds);
             string clock = Live ? GlassCallsUi.Clock(Elapsed) : "--:--";
             double sweep = ((now * .038) % 280) - 30;
             bool motion = !MainframeTheme.MotionOff;
             bool sweepChanged = motion && Math.Abs(sweep - Sweep) > .001;
-            if (gaze || sweepChanged || Math.Abs(hover - Hover) > .001 || second != lastSecond || clock != clockText)
+            if (gazeMoved || sweepChanged || Math.Abs(hover - Hover) > .001 || second != lastSecond || clock != clockText)
             {
                 Hover = hover; lastSecond = second; clockText = clock; Sweep = sweep;
                 InvalidateVisual();
             }
         }
         internal double Hover;
+        private void Scene(DrawingContext context, Rect box, Color deep) { GlassFace.Draw(context, box, false, deep, GazeLeft, GazeRight); }
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
-            double now = Environment.TickCount;
-            double hov = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now, GlassKind.Look);
-            Hover = hov;
-            int look = MainframeTheme.GlassShade;
-            Color red = Red, cyan = Cyan, gold = Gold, deep = Deep;
-            if (look > 0) { red = MainframeTheme.MapGlass(red, look); cyan = MainframeTheme.MapGlass(cyan, look); gold = MainframeTheme.MapGlass(gold, look); deep = MainframeTheme.MapGlass(deep, look); }
-            context.FillRectangle(new SolidColorBrush(deep), box);
-            UpdateGaze(now);
-            Bitmap bitmap = Art();
-            if (gazeDrawn) context.DrawImage(gazeBitmap, new Rect(0, 0, CropW, CropH), box);
-            else if (bitmap != null) context.DrawImage(bitmap, new Rect(300, 282, 640, 322), box);
-            else
+            using (context.PushClip(box))
             {
-                context.DrawRectangle(new SolidColorBrush(MainframeTheme.GlassA("#481E2C", .7)), null, new Rect(20, 35, 185, 130));
-                context.DrawRectangle(new SolidColorBrush(MainframeTheme.GlassA("#2B7E6E", .7)), null, new Rect(232, 35, 185, 130));
-            }
-            for (double y = 0; y < box.Height; y += 3) context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)), 1), new Point(0, y), new Point(box.Width, y));
-            if (Sweep > -30 && Sweep < box.Height)
-            {
-                var band = new Rect(0, Sweep, box.Width, 30);
-                var sweep = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
-                sweep.GradientStops.Add(new GradientStop(Color.FromArgb(0, 94, 240, 246), 0));
-                sweep.GradientStops.Add(new GradientStop(Color.FromArgb(26, 94, 240, 246), 1));
-                context.FillRectangle(sweep, band);
-            }
-            for (double y = 0; y < box.Height; y += 3) context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(64, 10, 7, 9)), 1), new Point(0, y), new Point(box.Width, y));
-            var strip = new Rect(1, 116.9, 436, 102.1);
-            var shade = new LinearGradientBrush { StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0, RelativeUnit.Relative) };
-            shade.GradientStops.Add(new GradientStop(Color.FromArgb(242, 10, 7, 9), 0));
-            shade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 10, 7, 9), 1));
-            context.FillRectangle(shade, strip);
-            if (!double.IsNaN(ConnectAt) && MainframeTheme.Motion == GlassMotionMode.Full)
-            {
-                double ct = (now - ConnectAt) / 420.0;
-                if (ct >= 0 && ct < 1)
+                double now = Environment.TickCount;
+                UpdateGaze(now);
+                double hov = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now, GlassKind.Look);
+                Hover = hov;
+                int look = MainframeTheme.GlassShade;
+                Color red = Red, cyan = Cyan, gold = Gold, deep = Deep;
+                if (look > 0) { red = MainframeTheme.MapGlass(red, look); cyan = MainframeTheme.MapGlass(cyan, look); gold = MainframeTheme.MapGlass(gold, look); deep = MainframeTheme.MapGlass(deep, look); }
+                Scene(context, box, deep);
+                for (double y = 0; y < box.Height; y += 3) context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)), 1), new Point(0, y), new Point(box.Width, y));
+                if (Sweep > -30 && Sweep < box.Height)
                 {
-                    if (ct < .34)
-                    {
-                        double flash = GlassCallsUi.Flash(ct / .34);
-                        if (flash > 0) context.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(flash * 255), cyan.R, cyan.G, cyan.B)), box);
-                    }
-                    double scan = GlassCallsUi.CallScanY(ct);
-                    if (scan > 0 && scan < box.Height)
-                        context.FillRectangle(new SolidColorBrush(Color.FromArgb(64, cyan.R, cyan.G, cyan.B)), new Rect(0, scan, box.Width, 2));
+                    var band = new Rect(0, Sweep, box.Width, 30);
+                    var sweep = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
+                    sweep.GradientStops.Add(new GradientStop(Color.FromArgb(0, 94, 240, 246), 0));
+                    sweep.GradientStops.Add(new GradientStop(Color.FromArgb(26, 94, 240, 246), 1));
+                    context.FillRectangle(sweep, band);
                 }
-            }
-            if (!double.IsNaN(ConnectAt) && MainframeTheme.Motion == GlassMotionMode.Full)
-            {
-                double st = (now - ConnectAt) / 380.0;
-                if (st >= 0 && st < 1)
-                    foreach (double sy in new[] { 38.0, 104.0, 150.0 })
+                for (double y = 0; y < box.Height; y += 3) context.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(64, 10, 7, 9)), 1), new Point(0, y), new Point(box.Width, y));
+                var strip = new Rect(1, 116.9, 436, 102.1);
+                var shade = new LinearGradientBrush { StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0, RelativeUnit.Relative) };
+                shade.GradientStops.Add(new GradientStop(Color.FromArgb(242, 10, 7, 9), 0));
+                shade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 10, 7, 9), 1));
+                context.FillRectangle(shade, strip);
+                if (!double.IsNaN(ConnectAt) && MainframeTheme.Motion == GlassMotionMode.Full)
+                {
+                    double ct = (now - ConnectAt) / 420.0;
+                    if (ct >= 0 && ct < 1)
                     {
-                        double shift = GlassCallsUi.Slice(st, sy < 80 ? 10 : sy < 130 ? -14 : 7);
-                        double h = sy < 80 ? 14 : sy < 130 ? 8 : 18;
-                        using (context.PushClip(new Rect(0, sy, box.Width, h)))
+                        if (ct < .34)
                         {
-                            context.FillRectangle(new SolidColorBrush(deep), new Rect(0, sy, box.Width, h));
-                            if (gazeDrawn) context.DrawImage(gazeBitmap, new Rect(0, 0, CropW, CropH), new Rect(shift, 0, box.Width, box.Height));
-                            else if (bitmap != null) context.DrawImage(bitmap, new Rect(300, 282, 640, 322), new Rect(shift, 0, box.Width, box.Height));
-                            context.FillRectangle(new SolidColorBrush(Color.FromArgb(42, cyan.R, cyan.G, cyan.B)), new Rect(0, sy, box.Width, h));
+                            double flash = GlassCallsUi.Flash(ct / .34);
+                            if (flash > 0) context.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(flash * 255), cyan.R, cyan.G, cyan.B)), box);
                         }
+                        double scan = GlassCallsUi.CallScanY(ct);
+                        if (scan > 0 && scan < box.Height)
+                            context.FillRectangle(new SolidColorBrush(Color.FromArgb(64, cyan.R, cyan.G, cyan.B)), new Rect(0, scan, box.Width, 2));
                     }
-            }
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(red), 1), new Rect(.5, .5, box.Width - 1, box.Height - 1));
-            Brush redBrush = new SolidColorBrush(red), cyanBrush = new SolidColorBrush(cyan), goldBrush = new SolidColorBrush(gold);
-            foreach (var c in new[] { new Rect(8, 8, 16, 2), new Rect(8, 8, 2, 16), new Rect(414, 8, 16, 2), new Rect(428, 8, 2, 16), new Rect(8, 210, 16, 2), new Rect(8, 196, 2, 16), new Rect(414, 210, 16, 2), new Rect(428, 196, 2, 16) })
-                context.FillRectangle(redBrush, c);
-            MainframeTheme.GlassTyper.Draw(context, "HOLOCALL", Sub, new SolidColorBrush(Color.FromArgb(255, 232, 66, 63)), new Rect(17, 146.9, 100, 12.1));
-            MainframeTheme.GlassTyper.Draw(context, "CAPRI", Title, redBrush, new Rect(17, 164, 342, 24));
-            string said = StatusText ?? "IDLE";
-            bool liveNow = Live;
-            double gt = liveNow && !double.IsNaN(statusSeen) ? (now - statusSeen) / 320.0 : -1;
-            Color saidInk = liveNow ? cyan : Color.FromArgb(255, 255, 93, 102);
-            if (liveNow && gt >= 0 && gt < 1)
-            {
-                double shakeX = gt < .62 ? ((int)(gt * 60) % 2 == 0 ? 1.5 : -1.5) * (1 - gt) : 0;
-                double split = gt < .62 ? 2.5 * (1 - gt / .62) : 0;
-                using (context.PushOpacity(gt > .5 ? 1 : gt * 2))
-                {
-                    MainframeTheme.GlassTyper.Draw(context, said, Status, new SolidColorBrush(Color.FromArgb(255, 255, 46, 136)), new Rect(17 + shakeX + split, 194, 260, 12.1));
-                    MainframeTheme.GlassTyper.Draw(context, said, Status, cyanBrush, new Rect(17 + shakeX - split, 194, 260, 12.1));
-                    MainframeTheme.GlassTyper.Draw(context, said, Status, new SolidColorBrush(saidInk), new Rect(17 + shakeX, 194, 260, 12.1));
                 }
+                if (!double.IsNaN(ConnectAt) && MainframeTheme.Motion == GlassMotionMode.Full)
+                {
+                    double st = (now - ConnectAt) / 380.0;
+                    if (st >= 0 && st < 1)
+                        foreach (double sy in new[] { 38.0, 104.0, 150.0 })
+                        {
+                            double shift = GlassCallsUi.Slice(st, sy < 80 ? 10 : sy < 130 ? -14 : 7);
+                            double h = sy < 80 ? 14 : sy < 130 ? 8 : 18;
+                            using (context.PushClip(new Rect(0, sy, box.Width, h)))
+                            {
+                                Scene(context, new Rect(shift, 0, box.Width, box.Height), deep);
+                                context.FillRectangle(new SolidColorBrush(Color.FromArgb(42, cyan.R, cyan.G, cyan.B)), new Rect(0, sy, box.Width, h));
+                            }
+                        }
+                }
+                context.DrawRectangle(null, new Pen(new SolidColorBrush(red), 1), new Rect(.5, .5, box.Width - 1, box.Height - 1));
+                Brush redBrush = new SolidColorBrush(red), cyanBrush = new SolidColorBrush(cyan), goldBrush = new SolidColorBrush(gold);
+                foreach (var c in new[] { new Rect(8, 8, 16, 2), new Rect(8, 8, 2, 16), new Rect(414, 8, 16, 2), new Rect(428, 8, 2, 16), new Rect(8, 210, 16, 2), new Rect(8, 196, 2, 16), new Rect(414, 210, 16, 2), new Rect(428, 196, 2, 16) })
+                    context.FillRectangle(redBrush, c);
+                MainframeTheme.GlassTyper.Draw(context, "HOLOCALL", Sub, new SolidColorBrush(Color.FromArgb(255, 232, 66, 63)), new Rect(17, 146.9, 100, 12.1));
+                MainframeTheme.GlassTyper.Draw(context, "CAPRI", Title, redBrush, new Rect(17, 164, 342, 24));
+                string said = StatusText ?? "IDLE";
+                bool liveNow = Live;
+                double gt = liveNow && !double.IsNaN(statusSeen) ? (now - statusSeen) / 320.0 : -1;
+                Color saidInk = liveNow ? cyan : Color.FromArgb(255, 255, 93, 102);
+                if (liveNow && gt >= 0 && gt < 1)
+                {
+                    double shakeX = gt < .62 ? ((int)(gt * 60) % 2 == 0 ? 1.5 : -1.5) * (1 - gt) : 0;
+                    double split = gt < .62 ? 2.5 * (1 - gt / .62) : 0;
+                    using (context.PushOpacity(gt > .5 ? 1 : gt * 2))
+                    {
+                        MainframeTheme.GlassTyper.Draw(context, said, Status, new SolidColorBrush(Color.FromArgb(255, 255, 46, 136)), new Rect(17 + shakeX + split, 194, 260, 12.1));
+                        MainframeTheme.GlassTyper.Draw(context, said, Status, cyanBrush, new Rect(17 + shakeX - split, 194, 260, 12.1));
+                        MainframeTheme.GlassTyper.Draw(context, said, Status, new SolidColorBrush(saidInk), new Rect(17 + shakeX, 194, 260, 12.1));
+                    }
+                }
+                else MainframeTheme.GlassTyper.Draw(context, said, Status, new SolidColorBrush(saidInk), new Rect(17, 194, 260, 12.1));
+                int second = (int)Math.Max(0, Elapsed.TotalSeconds);
+                if (Live && second != lastSecond) { lastSecond = second; clockText = GlassCallsUi.Clock(Elapsed); }
+                MainframeTheme.GlassTyper.Draw(context, Live ? clockText : "--:--", ClockFont, goldBrush, new Rect(309, 190, 112, 15), TextAlignment.Right);
+                if (hov > .001)
+                    context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb((byte)Math.Round(32 * hov), cyan.R, cyan.G, cyan.B)), 2.5), new Rect(1.25, 1.25, box.Width - 2.5, box.Height - 2.5));
             }
-            else MainframeTheme.GlassTyper.Draw(context, said, Status, new SolidColorBrush(saidInk), new Rect(17, 194, 260, 12.1));
-            int second = (int)Math.Max(0, Elapsed.TotalSeconds);
-            if (Live && second != lastSecond) { lastSecond = second; clockText = GlassCallsUi.Clock(Elapsed); }
-            MainframeTheme.GlassTyper.Draw(context, Live ? clockText : "--:--", ClockFont, goldBrush, new Rect(309, 190, 112, 15), TextAlignment.Right);
-            if (hov > .001)
-                context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb((byte)Math.Round(32 * hov), cyan.R, cyan.G, cyan.B)), 2.5), new Rect(1.25, 1.25, box.Width - 2.5, box.Height - 2.5));
         }
     }
 

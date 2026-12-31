@@ -490,6 +490,8 @@ namespace CapriDesktop
                         return bytes;
                     }
                     int Shift(byte[] a, byte[] b) { int n = 0; for (int i = 0; i < a.Length; i++) if (Math.Abs(a[i] - b[i]) > 12) n++; return n; }
+                    if (GlassFace.Left.Eye == null || GlassFace.Right.Eye == null || GlassFace.Plate() == null)
+                        throw new Exception("The glass portrait SVG eyeballs or face plate did not load.");
                     eyes.Aim(new Point(219, 110));
                     byte[] center = Eyes(false);
                     var motionWas = MainframeTheme.Motion;
@@ -513,9 +515,53 @@ namespace CapriDesktop
                     if (calls.Ticking) throw new Exception("Settling the glass CALLS page left its timer running.");
                     homeCard.ShowTab(0);
                     if (calls.IsVisible || calls.Ticking) throw new Exception("Leaving CALLS did not hide it and stop its timer.");
+                    GlassPic face = homeCard.FacePic;
+                    if (face == null) throw new Exception("The glass HOME card lost her face picture.");
+                    Func<PixelPoint?> facePointer = face.ScreenPointer;
+                    face.ScreenPointer = null;
+                    face.Measure(new Size(100, 110)); face.Arrange(new Rect(0, 0, 100, 110));
+                    byte[] Pic()
+                    {
+                        using var shot = new RenderTargetBitmap(new PixelSize(100, 110), new Vector(96, 96));
+                        shot.Render(face);
+                        byte[] bytes = new byte[100 * 110 * 4];
+                        var pin = System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned);
+                        try { shot.CopyPixels(new PixelRect(0, 0, 100, 110), pin.AddrOfPinnedObject(), bytes.Length, 400); }
+                        finally { pin.Free(); }
+                        return bytes;
+                    }
+                    MainframeTheme.UseMotion(GlassMotionMode.Full);
+                    face.Aim(new Point(-90, 55));
+                    byte[] picLeft = Pic();
+                    if (face.GazeLeft.X >= -.5) throw new Exception("The HOME card eyes did not look left: gaze " + face.GazeLeft);
+                    face.Aim(new Point(190, 55));
+                    byte[] picRight = Pic();
+                    if (face.GazeLeft.X <= .5 || Shift(picLeft, picRight) < 30) throw new Exception("The HOME card eyes did not follow the cursor right: gaze " + face.GazeLeft + " diff " + Shift(picLeft, picRight));
+                    MainframeTheme.UseMotion(GlassMotionMode.Off);
+                    face.Aim(new Point(50, 55));
+                    byte[] picOffCenter = Pic();
+                    face.Aim(new Point(190, 55));
+                    byte[] picOffRight = Pic();
+                    if (face.GazeLeft.X != 0 || Shift(picOffCenter, picOffRight) > 8) throw new Exception("Motion off kept the HOME card eyes moving: gaze " + face.GazeLeft + " diff " + Shift(picOffCenter, picOffRight));
+                    MainframeTheme.UseMotion(motionWas);
+                    face.ScreenPointer = facePointer;
+                    face.Aim(new Point(50, 55));
+                    if (!homeCard.EyeTicking) throw new Exception("The HOME card eye timer did not run while HOME was visible.");
+                    homeCard.ShowTab(1);
+                    if (homeCard.EyeTicking) throw new Exception("Leaving HOME did not stop the HOME card eye timer.");
+                    homeCard.ShowTab(0);
+                    if (!homeCard.EyeTicking) throw new Exception("Returning to HOME did not restart the HOME card eye timer.");
+                    MainframeTheme.UseMotion(GlassMotionMode.Off);
+                    homeCard.Sync();
+                    if (homeCard.EyeTicking) throw new Exception("Motion off left the HOME card eye timer running.");
+                    MainframeTheme.UseMotion(motionWas);
+                    homeCard.Sync();
+                    if (!homeCard.EyeTicking) throw new Exception("Turning motion back on did not restart the HOME card eye timer.");
                 }
-                checks.Add("PASS glass calls: mock state, rows/checks/CTA layout, D1-D5/F keys, out-of-range pick, run/flip toggles, portrait render, cursor eye tracking and settle timer all match");
+                checks.Add("PASS glass calls: mock state, rows/checks/CTA layout, D1-D5/F keys, out-of-range pick, run/flip toggles, SVG eyeball portrait render, cursor eye tracking and settle timer all match");
+                checks.Add("PASS glass home eyes: her card face follows the cursor on HOME, rests in motion off and stops her eye timer when hidden");
                 homeCard.Close();
+                if (homeCard.EyeTicking) throw new Exception("Closing the glass HOME sheet left her eye timer running.");
                 checks.Add("PASS glass home shot: she saved her glass home to home.png");
                 SpeechAudio.Checks(checks);
                 RapidVoiceShared.Checks(checks);
