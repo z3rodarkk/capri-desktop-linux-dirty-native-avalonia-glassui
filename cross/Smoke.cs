@@ -503,6 +503,26 @@ namespace CapriDesktop
                             shot.Render(row);
                             int lit = MainframeTheme.CountLit(shot, new PixelRect(0, 0, 438, 46), 8);
                             if (lit < 438 * 46 / 4) throw new Exception("A CALLS row drew only " + lit + " lit pixels of its 438x46 box.");
+                            calls.Pick(4);
+                            row.InvalidateVisual();
+                            shot.Render(row);
+                            byte[] live = new byte[46 * 46 * 4];
+                            var livePin = System.Runtime.InteropServices.GCHandle.Alloc(live, System.Runtime.InteropServices.GCHandleType.Pinned);
+                            int top = int.MaxValue, bottom = -1;
+                            try { shot.CopyPixels(new PixelRect(392, 0, 46, 46), livePin.AddrOfPinnedObject(), live.Length, 46 * 4); }
+                            finally { livePin.Free(); }
+                            for (int y = 0; y < 46; y++)
+                                for (int x = 0; x < 46; x++)
+                                {
+                                    int i = (y * 46 + x) * 4;
+                                    if (live[i] < 90 || live[i + 2] < 90) continue;
+                                    if (y < top) top = y;
+                                    if (y > bottom) bottom = y;
+                                    break;
+                                }
+                            if (bottom < 0) throw new Exception("A running CALLS row drew no LIVE tag.");
+                            double mid = (top + bottom) / 2.0;
+                            if (Math.Abs(mid - 23) > 2) throw new Exception("A CALLS row's LIVE tag sits off her baseline: ink rows " + top + "-" + bottom + ".");
                         }
                     }
                     calls.RowAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });

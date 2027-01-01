@@ -348,7 +348,11 @@ namespace CapriDesktop
                 double right = On ? 52 : 12;
                 MainframeTheme.GlassTyper.Draw(context, GlassCallsUi.Names[Index].ToUpperInvariant(), MainframeTheme.GlassFonts.CallsRow, new SolidColorBrush(inkName), new Rect(box.X + 52, box.Y + 7, box.Width - 52 - right, 15), TextAlignment.Left, 1, true);
                 MainframeTheme.GlassTyper.Draw(context, GlassCallsUi.Tips[Index], MainframeTheme.GlassFonts.CallsTip, new SolidColorBrush(soft), new Rect(box.X + 52, box.Y + 25, box.Width - 52 - right, 12), TextAlignment.Left, 1, true);
-                if (On) MainframeTheme.GlassTyper.Draw(context, "LIVE", MainframeTheme.GlassFonts.CallsLive, new SolidColorBrush(cyan), new Rect(box.Right - 46, box.Y, 34, box.Height), TextAlignment.Right);
+                if (On)
+                {
+                    var liveFont = MainframeTheme.GlassFonts.CallsLive;
+                    MainframeTheme.GlassTyper.Draw(context, "LIVE", liveFont, new SolidColorBrush(cyan), new Rect(box.Right - 46, box.Y + (box.Height - liveFont.Line) / 2, 34, liveFont.Line), TextAlignment.Right);
+                }
             }
             if (Picked)
             {
@@ -443,7 +447,8 @@ namespace CapriDesktop
                 if (ts != 1) using (context.PushTransform(Matrix.CreateScale(ts, ts) * Matrix.CreateTranslation(mark.Center.X * (1 - ts), mark.Center.Y * (1 - ts))))
                     PaintMark(context, mark, Checked, red, cyan, deep);
                 else PaintMark(context, mark, Checked, red, cyan, deep);
-                MainframeTheme.GlassTyper.Draw(context, Text, MainframeTheme.GlassFonts.CallsCheck, new SolidColorBrush(label), new Rect(26, 0, box.Width - 26, box.Height));
+                var checkFont = MainframeTheme.GlassFonts.CallsCheck;
+                MainframeTheme.GlassTyper.Draw(context, Text, checkFont, new SolidColorBrush(label), new Rect(26, (box.Height - checkFont.Line) / 2, box.Width - 26, checkFont.Line));
             }
             if (IsKeyboardFocusWithin && MainframeTheme.KeyboardUsed) context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
         }
@@ -535,8 +540,10 @@ namespace CapriDesktop
                 if (keyW > 0)
                 {
                     var k = new Rect(box.Width - padR - keyW, (box.Height - 20) / 2, keyW, 20);
-                    context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(166, 6, 18, 26)), 1), new Rect(k.X + .5, k.Y + .5, k.Width - 1, k.Height - 1));
-                    MainframeTheme.GlassTyper.Draw(context, KeyCap, MainframeTheme.GlassFonts.CallsKey, new SolidColorBrush(ink), k, TextAlignment.Center);
+                    var keyInk = new Pen(new SolidColorBrush(Color.FromArgb(166, 6, 18, 26)), 1);
+                    context.DrawRectangle(null, keyInk, new Rect(k.X + .5, k.Y + .5, k.Width - 1, k.Height - 1));
+                    var keyFont = MainframeTheme.GlassFonts.CallsKey;
+                    MainframeTheme.GlassTyper.Draw(context, KeyCap, keyFont, new SolidColorBrush(ink), new Rect(k.X, k.Y + (k.Height - keyFont.Line) / 2, k.Width, keyFont.Line), TextAlignment.Center);
                 }
             }
             if (IsKeyboardFocusWithin && MainframeTheme.KeyboardUsed) context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
