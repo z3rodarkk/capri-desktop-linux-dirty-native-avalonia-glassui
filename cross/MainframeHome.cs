@@ -144,7 +144,7 @@ namespace CapriDesktop
         private GlassButton brainSwitch, motionSwitch, setup, openButton;
         private GlassPill points;
         private GlassPill titlePill;
-        private GlassCaption badge, maxNote;
+        private GlassCaption maxNote;
         private GlassCharge maxBar;
         private GlassCard card;
         private GlassDropdown sort;
@@ -197,7 +197,7 @@ namespace CapriDesktop
                 if (MainframeTheme.MotionOff) { eyeClock.Stop(); if (facePic.Step(Environment.TickCount, true)) facePic.InvalidateVisual(); return; }
                 Program.Guard(() => { if (facePic.Step(Environment.TickCount)) facePic.InvalidateVisual(); });
             };
-            AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) Program.Guard(() => { if (CycleKeys(e)) e.Handled = true; }); }, RoutingStrategies.Tunnel);
+            AddHandler(KeyDownEvent, (_, e) => { MainframeTheme.KeyboardUsed = true; if (!e.Handled) Program.Guard(() => { if (CycleKeys(e)) e.Handled = true; }); }, RoutingStrategies.Tunnel);
             // The first read is synchronous so the USING numbers are there the moment she shows.
             Program.Guard(Sample);
             Opened += delegate
@@ -320,13 +320,6 @@ namespace CapriDesktop
             if (Program.GlassShot == null) facePic.ScreenPointer = delegate { try { return pet.MouseAt != null ? pet.MouseAt() : pet.Desk.Pointer(); } catch (Exception) { return null; } };
             At(Page, facePic, 78, 280, 100, 110);
             character = At(Page, new GlassCaption { Text = "CAPRI", Size = 14, Track = 14 * .12, Font = MainframeTheme.Title, Ink = MainframeTheme.GlassRed }, 192, 282, 160, 17.5);
-            // The title badge, like Windows' [NETRUNNER]: a red-inset chip beside her name.
-            double nameW = MainframeTheme.TextWidth("CAPRI", 14, MainframeTheme.Title, 14 * .12);
-            badge = new GlassCaption { Text = "NETRUNNER", Face = MainframeTheme.GlassFonts.Badge, Ink = new SolidColorBrush(MainframeTheme.GlassA("#F58078", 1)) };
-            double badgeX = 192 + nameW + 8;
-            At(Page, badge, badgeX, 281, 78, 18);
-            var badgeFrame = new GlassBadgeFrame();
-            At(Page, badgeFrame, badgeX, 281, 78, 18);
             points = new GlassPill();
             At(Page, points, 68 + 291, 279, 137, 25);
             brain = Cell("BRAIN", "LOCAL", 192, 318, 65);
@@ -652,10 +645,7 @@ namespace CapriDesktop
             // A reward waiting on MAX puts the unseen dot on the HOME tab's icon, the same signal
             // the title pill's glow dot gives (Windows' maxDot).
             if (tabs[0] != null) { bool unseen = shop != null && shop.MaxReady && !shop.MaxActive; if (tabs[0].Alert != unseen) { tabs[0].Alert = unseen; tabs[0].InvalidateVisual(); } }
-            // The title badge and the MAX note, like Windows' NoteText + NoteRow.
-            string title = shop == null ? null : shop.Title;
-            badge.Text = string.IsNullOrEmpty(title) ? "NETRUNNER" : title.ToUpperInvariant();
-            badge.InvalidateVisual();
+            // The MAX note, like Windows' NoteText + NoteRow.
             if (shop != null && shop.Enabled)
             {
                 int goal = PointsShop.PassPrices[0];
@@ -731,19 +721,6 @@ namespace CapriDesktop
             if (w <= 0) return;
             if (Lit) context.FillRectangle(new SolidColorBrush(MainframeTheme.GlassA("#5EF0F6", .7)), new Rect(-2, -2, w + 4, Bounds.Height + 4));
             context.FillRectangle(new SolidColorBrush(Lit ? cyan : red), new Rect(0, 0, w, Bounds.Height));
-        }
-    }
-
-    // The card title badge's inset frame, like Windows' Tag: a red-inset chip around the title text.
-    internal sealed class GlassBadgeFrame : Control
-    {
-        public override void Render(DrawingContext context)
-        {
-            if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
-            int look = MainframeTheme.GlassShade;
-            Color rim = MainframeTheme.GlassA("#FF5F58", .6);
-            if (look > 0) rim = MainframeTheme.MapGlass(rim, look);
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), new Rect(0, 0, Bounds.Width, Bounds.Height));
         }
     }
 
