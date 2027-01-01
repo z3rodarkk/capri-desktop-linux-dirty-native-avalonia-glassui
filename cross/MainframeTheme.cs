@@ -747,9 +747,9 @@ namespace CapriDesktop
                 if (glyphs == null) { ascent = size * .8; descent = -size * .2; return; }
                 FontMetrics m = glyphs.Metrics;
                 double scale = size / m.DesignEmHeight;
-                // DirectWrite reads ascent positive and descent negative; Avalonia reads them the other
-                // way round (ascent negative, descent positive), so flip hers to match Windows' formula.
-                ascent = -m.Ascent * scale; descent = -m.Descent * scale;
+                // DirectWrite reads ascent and descent positive; Avalonia reads ascent negative and
+                // descent positive, so flip her ascent to match Windows' formula.
+                ascent = -m.Ascent * scale; descent = m.Descent * scale;
             }
             // Windows GlassFont.Baseline: (Line - ascent - descent) / 2 + ascent, with signed descent.
             internal double Baseline { get { return (Line - ascent - descent) / 2 + ascent; } }
