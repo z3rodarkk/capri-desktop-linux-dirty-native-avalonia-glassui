@@ -794,8 +794,8 @@ namespace CapriDesktop
             internal static readonly GlassFont TileName = new GlassFont(Label, 10.5, .08, 12.075, true);
             internal static readonly GlassFont TileTag = new GlassFont(Label, 10, .16, 10, true);
             internal static readonly GlassFont CallsHead = new GlassFont(Label, 22, .08, 28, true);
-            internal static readonly GlassFont CallsCount = new GlassFont(Label, 15, 0, 19, false);
-            internal static readonly GlassFont CallsRow = new GlassFont(Label, 13, .08, 13.65, false);
+            internal static readonly GlassFont CallsCount = new GlassFont(Label, 15, 0, 19, true);
+            internal static readonly GlassFont CallsRow = new GlassFont(Label, 13, .1, 16, true);
             internal static readonly GlassFont CallsTip = new GlassFont(Label, 11, .1, 11, false);
             internal static readonly GlassFont CallsLive = new GlassFont(Label, 11, .18, 11, false);
             internal static readonly GlassFont CallsSub = new GlassFont(Semi, 11, .18, 12.1, true);
@@ -1207,8 +1207,15 @@ namespace CapriDesktop
     internal struct GlassCurve
     {
         private readonly double ax, bx, cx, ay, by, cy;
+        private readonly int steps;
+        internal GlassCurve(int n)
+        {
+            ax = bx = cx = ay = by = cy = 0;
+            steps = n < 1 ? 1 : n;
+        }
         internal GlassCurve(double x1, double y1, double x2, double y2)
         {
+            steps = 0;
             cx = 3 * x1;
             bx = 3 * (x2 - x1) - cx;
             ax = 1 - bx - cx;
@@ -1220,6 +1227,7 @@ namespace CapriDesktop
         private double Y(double u) { return ((ay * u + by) * u + cy) * u; }
         internal double At(double t)
         {
+            if (steps != 0) return t >= 1 ? 1 : Math.Floor(Math.Max(0, t) * steps) / steps;
             if (t <= 0) return 0;
             if (t >= 1) return 1;
             double lo = 0, hi = 1, u = t;
@@ -1253,6 +1261,7 @@ namespace CapriDesktop
         internal static readonly GlassCurve Back = new GlassCurve(.34, 1.56, .64, 1);
         internal static readonly GlassCurve Snap = new GlassCurve(.3, 1.32, .55, 1);
         internal static readonly GlassCurve Linear = new GlassCurve(0, 0, 1, 1);
+        internal static readonly GlassCurve Steps1 = new GlassCurve(1);
     }
 
     internal enum GlassMotionMode { Auto, Full, Light, Off }

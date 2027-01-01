@@ -466,6 +466,61 @@ namespace CapriDesktop
                     if (calls.CallModeOn || !calls.VoiceMicOn || calls.RunCount != 3) throw new Exception("The CALLS checks or CTA click did not toggle/run: " + calls.CallModeOn + " / " + calls.VoiceMicOn + " / " + calls.RunCount);
                     calls.Flip(true); calls.Flip(false);
                     if (!calls.CallModeOn || calls.VoiceMicOn) throw new Exception("The CALLS checks did not toggle back.");
+                    if (calls.CheckAt(0).Width != 147 || calls.CheckAt(1).Width != 181 || calls.MicNote != "(NOT YET IMPLEMENTED)")
+                        throw new Exception("The glass CALLS checks lost their fixed boxes or the mic's not-yet note: " + calls.CheckAt(0).Width + " / " + calls.CheckAt(1).Width + " / " + calls.MicNote);
+                    calls.Pick(2);
+                    using (var mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                    {
+                        foreach (Point spot in new[] { new Point(6, 6), new Point(219, 23), new Point(432, 40) })
+                        {
+                            calls.RowAt(4).RaiseEvent(LeftPress(calls.RowAt(4), mouse, spot));
+                            if (calls.Picked != 4) throw new Exception("A press at " + spot + " in the CALLS row did not pick it: " + calls.Picked);
+                            calls.Pick(2);
+                        }
+                        var row = (Control)calls.RowAt(4);
+                        row.Measure(new Size(438, 46)); row.Arrange(new Rect(0, 0, 438, 46));
+                        using (var shot = new RenderTargetBitmap(new PixelSize(438, 46), new Vector(96, 96)))
+                        {
+                            shot.Render(row);
+                            int lit = MainframeTheme.CountLit(shot, new PixelRect(0, 0, 438, 46), 8);
+                            if (lit < 438 * 46 / 4) throw new Exception("A CALLS row drew only " + lit + " lit pixels of its 438x46 box.");
+                        }
+                    }
+                    calls.RowAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    if (calls.Picked != 1) throw new Exception("Enter on a focused CALLS row did not pick it: " + calls.Picked);
+                    calls.CheckAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+                    if (!calls.VoiceMicOn) throw new Exception("Space on the focused CALLS mic check did not toggle it.");
+                    calls.CheckAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+                    int runs = calls.RunCount;
+                    calls.Cta.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    if (calls.RunCount != runs + 1) throw new Exception("Enter on the focused CALLS CTA did not run it.");
+                    calls.Pick(0);
+                    var ctaBox = (Control)calls.Cta;
+                    ctaBox.Measure(new Size(438, 42)); ctaBox.Arrange(new Rect(0, 0, 438, 42));
+                    using (var shot = new RenderTargetBitmap(new PixelSize(438, 42), new Vector(96, 96)))
+                    {
+                        shot.Render(ctaBox);
+                        byte[] band = new byte[300 * 42 * 4];
+                        var pin = System.Runtime.InteropServices.GCHandle.Alloc(band, System.Runtime.InteropServices.GCHandleType.Pinned);
+                        int top = int.MaxValue, bottom = -1;
+                        try { shot.CopyPixels(new PixelRect(0, 0, 300, 42), pin.AddrOfPinnedObject(), band.Length, 300 * 4); }
+                        finally { pin.Free(); }
+                        for (int y = 0; y < 42; y++)
+                            for (int x = 14; x < 300; x++)
+                            {
+                                int i = (y * 300 + x) * 4;
+                                if (band[i] < 90 && band[i + 1] < 110)
+                                {
+                                    if (y < top) top = y;
+                                    if (y > bottom) bottom = y;
+                                    break;
+                                }
+                            }
+                        if (bottom < 0) throw new Exception("The CALLS CTA drew no label ink.");
+                        double mid = (top + bottom) / 2.0;
+                        if (Math.Abs(mid - 21) > 1.5) throw new Exception("The CALLS CTA label sits off her baseline: ink rows " + top + "-" + bottom + ".");
+                    }
+                    checks.Add("PASS glass calls hit: a row's whole 438x46 box catches the pointer, one press picks it once, the focused row, mic check and CTA answer Enter and Space, the checks keep their fixed 147 and 181 boxes with the mic's not-yet note, and the CTA label sits on her baseline");
                     var portraitPage = new GlassCallsPage();
                     portraitPage.Settle();
                     portraitPage.Measure(new Size(438, 704)); portraitPage.Arrange(new Rect(0, 0, 438, 704));
@@ -2999,7 +3054,12 @@ namespace CapriDesktop
 
         private static PointerPressedEventArgs LeftPress(Control on, IPointer mouse)
         {
-            return new PointerPressedEventArgs(on, mouse, on, new Point(0, 0), 0, new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1);
+            return LeftPress(on, mouse, new Point(0, 0));
+        }
+
+        private static PointerPressedEventArgs LeftPress(Control on, IPointer mouse, Point at)
+        {
+            return new PointerPressedEventArgs(on, mouse, on, at, 0, new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1);
         }
 
         // Mainframe's buttons, pickers, switches, sliders and drop-downs go through Program.Guard like her menu, so a bug behind

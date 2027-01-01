@@ -27,18 +27,28 @@ namespace CapriDesktop
             double[] offsets = { 0, .25, .5, .75, 1 }, keys = { 1, -.6, .4, -.2, 0 };
             return x * Keys(t, offsets, keys);
         }
-        internal static double Flash(double t) { double[] offsets = { 0, .15, 1 }, keys = { 0, .28, 0 }; return Keys(t, offsets, keys); }
+        internal static double SliceOpacity(double t) { return 1 - GlassEase.Steps1.At(Math.Max(0, Math.Min(1, t))); }
+        internal static double Flash(double t) { double[] offsets = { 0, .15, 1 }, keys = { 0, .28, 0 }; return Keys(t, offsets, keys, GlassEase.Linear); }
         internal static double CallScanY(double t) { return 218 * GlassEase.Out.At(Math.Max(0, Math.Min(1, t))); }
-        private static double Keys(double t, double[] offsets, double[] keys)
+        internal static double CallScanOpacity(double t) { double[] offsets = { 0, .8, 1 }, keys = { 1, 1, 0 }; return Keys(t, offsets, keys, GlassEase.Out); }
+        internal static double RowDelay(int index, bool boot)
+        {
+            return (boot ? 300 : 0) + (index >= 11 ? 270 : 50 + index * 20);
+        }
+        private static double Keys(double t, double[] offsets, double[] keys, GlassCurve curve)
         {
             if (t <= offsets[0]) return keys[0];
             for (int i = 1; i < offsets.Length; i++)
                 if (t <= offsets[i])
                 {
                     double u = (t - offsets[i - 1]) / (offsets[i] - offsets[i - 1]);
-                    return keys[i - 1] + (keys[i] - keys[i - 1]) * (u < .5 ? 0 : 1);
+                    return keys[i - 1] + (keys[i] - keys[i - 1]) * curve.At(u);
                 }
             return keys[keys.Length - 1];
+        }
+        private static double Keys(double t, double[] offsets, double[] keys)
+        {
+            return Keys(t, offsets, keys, GlassEase.Steps1);
         }
     }
 
@@ -159,6 +169,40 @@ namespace CapriDesktop
         }
         internal double Hover;
         private void Scene(DrawingContext context, Rect box, Color deep) { GlassFace.Draw(context, box, false, deep, GazeLeft, GazeRight); }
+        private static readonly Rect[] Slices = { new Rect(0, 38, 438, 14), new Rect(0, 104, 438, 8), new Rect(0, 150, 438, 18) };
+        private static readonly double[] SliceShift = { 10, -14, 7 };
+        private void Connect(DrawingContext context, Rect box, double now, Color cyan, Color deep)
+        {
+            double age = now - ConnectAt;
+            for (int i = 0; i < Slices.Length; i++)
+            {
+                double t = (age - (i == 1 ? 40 : i == 2 ? 20 : 0)) / 280.0;
+                if (t < 0 || t >= 1) continue;
+                double opacity = GlassCallsUi.SliceOpacity(t);
+                if (opacity <= 0) continue;
+                double shift = GlassCallsUi.Slice(t, SliceShift[i]);
+                using (context.PushOpacity(opacity))
+                using (context.PushClip(Slices[i]))
+                {
+                    Scene(context, new Rect(shift, 0, box.Width, box.Height), deep);
+                    context.FillRectangle(new SolidColorBrush(Color.FromArgb(56, cyan.R, cyan.G, cyan.B)), Slices[i]);
+                }
+            }
+            double flash = age / 300.0;
+            if (flash >= 0 && flash < 1)
+            {
+                double ink = GlassCallsUi.Flash(flash);
+                if (ink > 0) context.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(ink * 255), cyan.R, cyan.G, cyan.B)), box);
+            }
+            double scan = age / 460.0;
+            if (scan < 0 || scan >= 1) return;
+            double glow = GlassCallsUi.CallScanOpacity(scan);
+            if (glow <= 0) return;
+            double y = GlassCallsUi.CallScanY(scan);
+            for (double spread = 7; spread > 0; spread -= 3.5)
+                context.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(glow * 26), cyan.R, cyan.G, cyan.B)), new Rect(0, y - spread, box.Width, 2 + spread * 2));
+            context.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(glow * 255), cyan.R, cyan.G, cyan.B)), new Rect(0, y, box.Width, 2));
+        }
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
@@ -189,35 +233,7 @@ namespace CapriDesktop
                 shade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 10, 7, 9), 1));
                 context.FillRectangle(shade, strip);
                 if (!double.IsNaN(ConnectAt) && MainframeTheme.Motion == GlassMotionMode.Full)
-                {
-                    double ct = (now - ConnectAt) / 420.0;
-                    if (ct >= 0 && ct < 1)
-                    {
-                        if (ct < .34)
-                        {
-                            double flash = GlassCallsUi.Flash(ct / .34);
-                            if (flash > 0) context.FillRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(flash * 255), cyan.R, cyan.G, cyan.B)), box);
-                        }
-                        double scan = GlassCallsUi.CallScanY(ct);
-                        if (scan > 0 && scan < box.Height)
-                            context.FillRectangle(new SolidColorBrush(Color.FromArgb(64, cyan.R, cyan.G, cyan.B)), new Rect(0, scan, box.Width, 2));
-                    }
-                }
-                if (!double.IsNaN(ConnectAt) && MainframeTheme.Motion == GlassMotionMode.Full)
-                {
-                    double st = (now - ConnectAt) / 380.0;
-                    if (st >= 0 && st < 1)
-                        foreach (double sy in new[] { 38.0, 104.0, 150.0 })
-                        {
-                            double shift = GlassCallsUi.Slice(st, sy < 80 ? 10 : sy < 130 ? -14 : 7);
-                            double h = sy < 80 ? 14 : sy < 130 ? 8 : 18;
-                            using (context.PushClip(new Rect(0, sy, box.Width, h)))
-                            {
-                                Scene(context, new Rect(shift, 0, box.Width, box.Height), deep);
-                                context.FillRectangle(new SolidColorBrush(Color.FromArgb(42, cyan.R, cyan.G, cyan.B)), new Rect(0, sy, box.Width, h));
-                            }
-                        }
-                }
+                    Connect(context, box, now, cyan, deep);
                 context.DrawRectangle(null, new Pen(new SolidColorBrush(red), 1), new Rect(.5, .5, box.Width - 1, box.Height - 1));
                 Brush redBrush = new SolidColorBrush(red), cyanBrush = new SolidColorBrush(cyan), goldBrush = new SolidColorBrush(gold);
                 foreach (var c in new[] { new Rect(8, 8, 16, 2), new Rect(8, 8, 2, 16), new Rect(414, 8, 16, 2), new Rect(428, 8, 2, 16), new Rect(8, 210, 16, 2), new Rect(8, 196, 2, 16), new Rect(414, 210, 16, 2), new Rect(428, 196, 2, 16) })
@@ -251,22 +267,23 @@ namespace CapriDesktop
 
     internal sealed class GlassCallsRow : Control
     {
-        private static readonly Color Red = Color.FromArgb(255, 255, 95, 88), Cyan = Color.FromArgb(255, 94, 240, 246), Deep = Color.FromArgb(255, 22, 10, 14);
+        private static readonly Color Red = Color.FromArgb(255, 255, 95, 88), Cyan = Color.FromArgb(255, 94, 240, 246);
         internal int Index;
         internal bool Picked, On;
+        internal event Action Activated;
         private readonly GlassTween tween;
         private bool pressed, wasPicked;
         private double lockAt = double.NegativeInfinity;
         private bool lockPending;
-        private double hoverMs = 150;
         public GlassCallsRow()
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); } };
-            PointerReleased += (_, _) => { pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
-            PointerEntered += (_, _) => { tween.Value("hover", 1, hoverMs, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
-            PointerExited += (_, _) => { tween.Value("hover", 0, hoverMs, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); Activate(); };
+            PointerReleased += (_, e) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
+            PointerCaptureLost += (_, _) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
+            PointerEntered += (_, _) => { InvalidateVisual(); };
+            PointerExited += (_, _) => { InvalidateVisual(); };
         }
         internal void SetPicked(bool picked)
         {
@@ -276,12 +293,15 @@ namespace CapriDesktop
             wasPicked = picked;
             InvalidateVisual();
         }
-        internal double LockK(double now)
+        private void Activate()
         {
-            double t = lockPending ? tween.Play("lock", 280, GlassEase.Back, now, GlassKind.Move) : tween.Value("lock", 1, 280, GlassEase.Back, now, GlassKind.Move);
-            lockPending = false;
-            if (t >= 1) lockAt = double.NegativeInfinity;
-            return t;
+            if (!MainframeTheme.Silent) Sfx.Play(Cue.Click);
+            if (Activated != null) Program.Guard(Activated);
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Space) { Activate(); e.Handled = true; return; }
+            base.OnKeyDown(e);
         }
         internal static double LockScaleOf(double t) { return 1.16 + (1 - 1.16) * GlassEase.Back.At(Math.Max(0, Math.Min(1, t))); }
         internal static double LockPivot(double centre, double scale) { return centre * (1 - scale); }
@@ -289,75 +309,65 @@ namespace CapriDesktop
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
+            context.FillRectangle(Brushes.Transparent, box);
             double now = Environment.TickCount;
-            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now, GlassKind.Look);
             double press = tween.Value("press", pressed ? 1 : 0, 60, GlassEase.Back, now, GlassKind.Move);
-            double rail = tween.Value("rail", IsPointerOver || Picked || On ? 1 : 0, 200, GlassEase.Out, now, GlassKind.Move);
-            double railColour = tween.Value("rc", Picked || On ? 1 : 0, 150, GlassEase.Linear, now, GlassKind.Move);
+            bool lit = Picked || On, full = MainframeTheme.Motion == GlassMotionMode.Full;
             int look = MainframeTheme.GlassShade;
-            bool lit = Picked || On;
-            Color fillRest = Color.FromArgb(41, 90, 18, 28), fillLit = Color.FromArgb(15, 94, 240, 246);
-            Color rimRest = Color.FromArgb(61, 255, 95, 88), rimHot = Color.FromArgb(178, 255, 95, 88), rimLit = Color.FromArgb(115, 94, 240, 246);
-            Color inkName = Color.FromArgb(255, 255, 95, 88), soft = Color.FromArgb(255, 201, 116, 111), cyan = Cyan;
-            Color iconFill = Color.FromArgb(153, 40, 8, 14), iconRim = Color.FromArgb(140, 255, 95, 88);
+            Color restFill = Color.FromArgb(41, 90, 18, 28), onFill = Color.FromArgb(15, 94, 240, 246);
+            Color restRim = Color.FromArgb(61, 255, 95, 88), hotRim = Color.FromArgb(178, 255, 95, 88), onRim = Color.FromArgb(115, 94, 240, 246);
+            Color inkName = Red, soft = Color.FromArgb(255, 201, 116, 111), cyan = Cyan, rose = Color.FromArgb(255, 255, 93, 102);
+            Color iconFill = Color.FromArgb(153, 40, 8, 14), iconStripe = Color.FromArgb(26, 255, 95, 88), iconRim = Color.FromArgb(140, 255, 93, 102);
             if (look > 0)
             {
-                fillRest = MainframeTheme.MapGlass(fillRest, look); fillLit = MainframeTheme.MapGlass(fillLit, look);
-                rimRest = MainframeTheme.MapGlass(rimRest, look); rimHot = MainframeTheme.MapGlass(rimHot, look); rimLit = MainframeTheme.MapGlass(rimLit, look);
+                restFill = MainframeTheme.MapGlass(restFill, look); onFill = MainframeTheme.MapGlass(onFill, look);
+                restRim = MainframeTheme.MapGlass(restRim, look); hotRim = MainframeTheme.MapGlass(hotRim, look); onRim = MainframeTheme.MapGlass(onRim, look);
                 inkName = MainframeTheme.MapGlass(inkName, look); soft = MainframeTheme.MapGlass(soft, look); cyan = MainframeTheme.MapGlass(cyan, look);
-                iconFill = MainframeTheme.MapGlass(iconFill, look); iconRim = MainframeTheme.MapGlass(iconRim, look);
+                rose = MainframeTheme.MapGlass(rose, look);
+                iconFill = MainframeTheme.MapGlass(iconFill, look); iconStripe = MainframeTheme.MapGlass(iconStripe, look); iconRim = MainframeTheme.MapGlass(iconRim, look);
             }
+            Color fill = tween.Value("fill", lit ? onFill : restFill, 150, GlassEase.Out, now, GlassKind.Look);
+            Color rim = tween.Value("rim", lit ? onRim : IsPointerOver ? hotRim : restRim, 150, GlassEase.Out, now, GlassKind.Look);
             double scale = 1 - .015 * press;
-            if (scale < .999)
-                using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2, box.Height * (1 - scale) / 2)))
-                    PaintRow(context, box, lit, hover, rail, railColour, fillRest, fillLit, rimRest, rimHot, rimLit, inkName, soft, cyan, iconFill, iconRim);
-            else PaintRow(context, box, lit, hover, rail, railColour, fillRest, fillLit, rimRest, rimHot, rimLit, inkName, soft, cyan, iconFill, iconRim);
+            using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2, box.Height * (1 - scale) / 2)))
+            {
+                context.FillRectangle(new SolidColorBrush(fill), box);
+                context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), new Rect(.5, .5, box.Width - 1, box.Height - 1));
+                double rail = tween.Value("rail", IsPointerOver || lit ? 1 : 0, 200, GlassEase.Out, now, GlassKind.Move);
+                if (rail > .001)
+                {
+                    Color railColour = tween.Value("rc", lit ? cyan : Red, 150, GlassEase.Linear, now, GlassKind.Move);
+                    double h = (box.Height - 14) * rail;
+                    context.FillRectangle(new SolidColorBrush(railColour), new Rect(box.X, box.Y + box.Height / 2 - h / 2, 2, h));
+                }
+                var iconBox = new Rect(6, 6, 34, 34);
+                context.FillRectangle(new SolidColorBrush(iconFill), iconBox);
+                MainframeTheme.GlassStripes(context, new RectangleGeometry(iconBox), iconBox, iconStripe, 1.5, 5);
+                context.DrawRectangle(null, new Pen(new SolidColorBrush(iconRim), 1), new Rect(iconBox.X + .5, iconBox.Y + .5, iconBox.Width - 1, iconBox.Height - 1));
+                GlassIcons.Draw(context, GlassCallsUi.Icons[Index], new Rect(iconBox.X + 7, iconBox.Y + 7, 20, 20), new SolidColorBrush(rose), .7);
+                double right = On ? 52 : 12;
+                MainframeTheme.GlassTyper.Draw(context, GlassCallsUi.Names[Index].ToUpperInvariant(), MainframeTheme.GlassFonts.CallsRow, new SolidColorBrush(inkName), new Rect(box.X + 52, box.Y + 7, box.Width - 52 - right, 15), TextAlignment.Left, 1, true);
+                MainframeTheme.GlassTyper.Draw(context, GlassCallsUi.Tips[Index], MainframeTheme.GlassFonts.CallsTip, new SolidColorBrush(soft), new Rect(box.X + 52, box.Y + 25, box.Width - 52 - right, 12), TextAlignment.Left, 1, true);
+                if (On) MainframeTheme.GlassTyper.Draw(context, "LIVE", MainframeTheme.GlassFonts.CallsLive, new SolidColorBrush(cyan), new Rect(box.Right - 46, box.Y, 34, box.Height), TextAlignment.Right);
+            }
             if (Picked)
             {
-                var br = new Rect(box.X - 5, box.Y - 5, box.Width + 10, box.Height + 10);
+                double lt = 1;
                 if (lockAt != double.NegativeInfinity)
                 {
-                    double lt = LockK(now);
-                    double k = LockScaleOf(lt);
-                    if (k != 1) using (context.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(LockPivot(br.Center.X, k), LockPivot(br.Center.Y, k))))
-                        MainframeTheme.Brackets(context, br, new SolidColorBrush(cyan), 12, 2);
-                    else MainframeTheme.Brackets(context, br, new SolidColorBrush(cyan), 12, 2);
+                    double ms = full ? 280 : 160;
+                    lt = lockPending ? tween.Play("lock", ms, GlassEase.Back, now, GlassKind.Move) : tween.Value("lock", 1, ms, GlassEase.Back, now, GlassKind.Move);
+                    lockPending = false;
+                    if (lt >= 1) lockAt = double.NegativeInfinity;
                 }
-                else MainframeTheme.Brackets(context, br, new SolidColorBrush(cyan), 12, 2);
+                var br = new Rect(box.X - 5, box.Y - 5, box.Width + 10, box.Height + 10);
+                double k = full ? LockScaleOf(lt) : 1;
+                using (context.PushOpacity(full ? GlassEase.Back.At(lt) : GlassEase.Linear.At(lt)))
+                    using (context.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(LockPivot(br.Center.X, k), LockPivot(br.Center.Y, k))))
+                        MainframeTheme.Brackets(context, br, new SolidColorBrush(cyan), 12, 2);
             }
             if (IsKeyboardFocusWithin)
                 context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
-        }
-        private void PaintRow(DrawingContext context, Rect box, bool lit, double hover, double rail, double railColour, Color fillRest, Color fillLit, Color rimRest, Color rimHot, Color rimLit, Color inkName, Color soft, Color cyan, Color iconFill, Color iconRim)
-        {
-            Color fill = lit ? fillLit : fillRest;
-            Color rim = lit ? rimLit : hover > 0.5 ? rimHot : rimRest;
-            context.FillRectangle(new SolidColorBrush(fill), box);
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(rim), 1), new Rect(.5, .5, box.Width - 1, box.Height - 1));
-            if (rail > .001)
-            {
-                double h = (box.Height - 14) * rail;
-                Color rc = railColour > .5 ? cyan : rimHot;
-                if (railColour > .001 && railColour < .999)
-                {
-                    Color restR = rimHot; rc = Color.FromArgb((byte)Math.Round(restR.A + (cyan.A - restR.A) * railColour), (byte)Math.Round(restR.R + (cyan.R - restR.R) * railColour), (byte)Math.Round(restR.G + (cyan.G - restR.G) * railColour), (byte)Math.Round(restR.B + (cyan.B - restR.B) * railColour));
-                }
-                context.FillRectangle(new SolidColorBrush(rc), new Rect(box.X, box.Y + box.Height / 2 - h / 2, 2, h));
-            }
-            var iconBox = new Rect(6, 6, 34, 34);
-            context.FillRectangle(new SolidColorBrush(iconFill), iconBox);
-            using (context.PushGeometryClip(new RectangleGeometry(iconBox)))
-            {
-                var pen = new Pen(new SolidColorBrush(Color.FromArgb(26, 255, 95, 88)), 1.5);
-                for (double x = iconBox.Left - iconBox.Height; x < iconBox.Right; x += 5)
-                    context.DrawLine(pen, new Point(x, iconBox.Bottom), new Point(x + iconBox.Height, iconBox.Top));
-            }
-            context.DrawRectangle(null, new Pen(new SolidColorBrush(iconRim), 1), new Rect(iconBox.X + .5, iconBox.Y + .5, iconBox.Width - 1, iconBox.Height - 1));
-            var glyph = new Rect(iconBox.X + 7, iconBox.Y + 7, 20, 20);
-            GlassIcons.Draw(context, GlassCallsUi.Icons[Index], glyph, new SolidColorBrush(inkName), .7);
-            MainframeTheme.GlassTyper.Draw(context, GlassCallsUi.Names[Index].ToUpperInvariant(), MainframeTheme.GlassFonts.CallsRow, new SolidColorBrush(inkName), new Rect(box.X + 52, box.Y + 7, box.Width - 52 - (On ? 52 : 12), 15), TextAlignment.Left, 1, true);
-            MainframeTheme.GlassTyper.Draw(context, GlassCallsUi.Tips[Index], MainframeTheme.GlassFonts.CallsTip, new SolidColorBrush(soft), new Rect(box.X + 52, box.Y + 25, box.Width - 52 - (On ? 52 : 12), 12), TextAlignment.Left, 1, true);
-            if (On) MainframeTheme.GlassTyper.Draw(context, "LIVE", MainframeTheme.GlassFonts.CallsLive, new SolidColorBrush(cyan), new Rect(box.Right - 46, box.Y, 34, box.Height), TextAlignment.Right);
         }
     }
 
@@ -366,6 +376,7 @@ namespace CapriDesktop
         private static readonly Color Red = Color.FromArgb(255, 255, 95, 88), Cyan = Color.FromArgb(255, 94, 240, 246), Deep = Color.FromArgb(255, 22, 10, 14), Ink = Color.FromArgb(255, 255, 138, 132), Hot = Color.FromArgb(255, 255, 179, 174);
         internal string Text;
         internal bool Checked;
+        internal event Action Activated;
         private readonly GlassTween tween;
         private bool pressed, wasChecked;
         private double tickAt = double.NegativeInfinity;
@@ -374,8 +385,9 @@ namespace CapriDesktop
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); } };
-            PointerReleased += (_, _) => { pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
+            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); if (Activated != null) Program.Guard(Activated); };
+            PointerReleased += (_, e) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
+            PointerCaptureLost += (_, _) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
         }
@@ -387,12 +399,21 @@ namespace CapriDesktop
             wasChecked = value;
             InvalidateVisual();
         }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Space)
+            {
+                if (Activated != null) Program.Guard(Activated);
+                e.Handled = true; return;
+            }
+            base.OnKeyDown(e);
+        }
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
+            context.FillRectangle(Brushes.Transparent, box);
             double now = Environment.TickCount;
-            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now, GlassKind.Look);
             double press = tween.Value("press", pressed ? 1 : 0, 60, GlassEase.Back, now, GlassKind.Move);
             double tick = 1;
             if (tickAt != double.NegativeInfinity)
@@ -404,7 +425,7 @@ namespace CapriDesktop
             int look = MainframeTheme.GlassShade;
             Color red = Red, cyan = Cyan, deep = Deep, ink = Ink, hot = Hot;
             if (look > 0) { red = MainframeTheme.MapGlass(red, look); cyan = MainframeTheme.MapGlass(cyan, look); deep = MainframeTheme.MapGlass(deep, look); ink = MainframeTheme.MapGlass(ink, look); hot = MainframeTheme.MapGlass(hot, look); }
-            Color label = Color.FromArgb((byte)Math.Round(ink.A + (hot.A - ink.A) * hover), (byte)Math.Round(ink.R + (hot.R - ink.R) * hover), (byte)Math.Round(ink.G + (hot.G - ink.G) * hover), (byte)Math.Round(ink.B + (hot.B - ink.B) * hover));
+            Color label = tween.Value("ink", IsPointerOver ? hot : ink, 150, GlassEase.Out, now, GlassKind.Look);
             double scale = 1 - .06 * press;
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2, box.Height * (1 - scale) / 2)))
             {
@@ -434,6 +455,7 @@ namespace CapriDesktop
         private static readonly Color Cyan = Color.FromArgb(255, 94, 240, 246), Hot = Color.FromArgb(255, 162, 248, 251), Ink = Color.FromArgb(255, 6, 18, 26);
         internal string Text, KeyCap;
         internal bool Lit;
+        internal event Action Activated;
         private readonly GlassTween tween;
         private bool pressed, wasLit;
         private double chargeAt = double.NegativeInfinity;
@@ -442,8 +464,9 @@ namespace CapriDesktop
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); } };
-            PointerReleased += (_, _) => { pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
+            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); if (Activated != null) Program.Guard(Activated); };
+            PointerReleased += (_, e) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
+            PointerCaptureLost += (_, _) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
         }
@@ -455,34 +478,45 @@ namespace CapriDesktop
             wasLit = lit;
             InvalidateVisual();
         }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Space)
+            {
+                if (Activated != null) Program.Guard(Activated);
+                e.Handled = true; return;
+            }
+            base.OnKeyDown(e);
+        }
         public override void Render(DrawingContext context)
         {
             var box = new Rect(0, 0, Bounds.Width, Bounds.Height);
             if (box.Width <= 0 || box.Height <= 0) return;
+            context.FillRectangle(Brushes.Transparent, box);
             double now = Environment.TickCount;
-            double hover = tween.Value("hover", IsPointerOver ? 1 : 0, 150, GlassEase.Out, now, GlassKind.Look);
             double press = tween.Value("press", pressed ? 1 : 0, 60, GlassEase.Back, now, GlassKind.Move);
-            double charge = 1;
-            if (chargeAt != double.NegativeInfinity)
-            {
-                charge = chargePending ? tween.Play("charge", 460, GlassEase.Out, now, GlassKind.Look) : tween.Value("charge", 1, 460, GlassEase.Out, now, GlassKind.Look);
-                chargePending = false;
-                if (charge >= 1) chargeAt = double.NegativeInfinity;
-            }
             int look = MainframeTheme.GlassShade;
             Color cyan = Cyan, hot = Hot, ink = Ink;
             if (look > 0) { cyan = MainframeTheme.MapGlass(cyan, look); hot = MainframeTheme.MapGlass(hot, look); ink = MainframeTheme.MapGlass(ink, look); }
-            Color fill = Color.FromArgb((byte)Math.Round(cyan.A + (hot.A - cyan.A) * hover), (byte)Math.Round(cyan.R + (hot.R - cyan.R) * hover), (byte)Math.Round(cyan.G + (hot.G - cyan.G) * hover), (byte)Math.Round(cyan.B + (hot.B - cyan.B) * hover));
+            Color fill = tween.Value("fill", IsPointerOver ? hot : cyan, 150, GlassEase.Out, now, GlassKind.Look);
             double scale = 1 - .015 * press;
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2, box.Height * (1 - scale) / 2)))
             {
                 var shape = MainframeTheme.CutBottomRight(box, 10);
                 context.DrawGeometry(new SolidColorBrush(fill), null, shape);
-                if (chargeAt != double.NegativeInfinity && charge < 1)
+                if (MainframeTheme.Motion == GlassMotionMode.Full && chargeAt != double.NegativeInfinity)
                 {
-                    double x = box.Width * (-1 + 2 * GlassEase.Out.At(charge));
-                    using (context.PushGeometryClip(shape))
-                        context.FillRectangle(new SolidColorBrush(Color.FromArgb(153, 255, 255, 255)), new Rect(x, 0, box.Width, box.Height));
+                    double t = chargePending ? tween.Play("charge", 460, GlassEase.Linear, now, GlassKind.Look) : tween.Value("charge", 1, 460, GlassEase.Linear, now, GlassKind.Look);
+                    chargePending = false;
+                    if (t < 1)
+                    {
+                        double x = box.Width * (-1 + 2 * GlassEase.Out.At(t));
+                        var band = new Rect(x, 0, box.Width, box.Height);
+                        var sweep = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
+                        sweep.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0));
+                        sweep.GradientStops.Add(new GradientStop(Color.FromArgb(153, 255, 255, 255), .5));
+                        sweep.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
+                        using (context.PushGeometryClip(shape)) context.FillRectangle(sweep, band);
+                    }
                 }
                 var font = MainframeTheme.GlassFonts.CallsCta;
                 double keyW = string.IsNullOrEmpty(KeyCap) ? 0 : Math.Max(20, MainframeTheme.GlassTyper.Measure(KeyCap, MainframeTheme.GlassFonts.CallsKey) + 10);
@@ -506,7 +540,9 @@ namespace CapriDesktop
         private readonly GlassCallsRow[] rows = new GlassCallsRow[5];
         private readonly GlassCallsCheck[] checks = new GlassCallsCheck[2];
         private readonly GlassCallsCta cta;
-        private int picked, last = -1;
+        private readonly GlassCaption note;
+        internal string MicNote { get { return note.Text; } }
+        private int picked, last = -1, liveLast = -1;
         private double enterAt = double.NaN, runAt = double.NegativeInfinity;
         private bool entered;
         private readonly GlassTween tween;
@@ -551,21 +587,23 @@ namespace CapriDesktop
                 rows[i] = new GlassCallsRow { Index = i };
                 AutomationProperties.SetName(rows[i], GlassCallsUi.Names[i]);
                 Put(rows[i], 0, 274 + i * 52, 438, 46);
-                rows[i].PointerPressed += (_, e) => { if (e.GetCurrentPoint(rows[i]).Properties.IsLeftButtonPressed) { Pick(at); } };
+                rows[i].Activated += delegate { Pick(at); };
             }
             cta = new GlassCallsCta { KeyCap = "F" };
             Put(cta, 0, 542, 438, 42);
-            cta.PointerPressed += (_, e) => { if (e.GetCurrentPoint(cta).Properties.IsLeftButtonPressed) { cta.Focus(); Run(); } };
             var sub = new GlassCaption { Text = "IN YOUR CALLS", Face = MainframeTheme.GlassFonts.CallsSub, Ink = new SolidColorBrush(Color.FromArgb(255, 232, 66, 63)) };
             Put(sub, 0, 600, 200, 12.1);
             checks[0] = new GlassCallsCheck { Text = "CALL MODE (BETA)" };
-            Put(checks[0], 0, 622.1, 26 + Math.Ceiling(MainframeTheme.GlassTyper.Measure("CALL MODE (BETA)", MainframeTheme.GlassFonts.CallsCheck)), 16);
+            Put(checks[0], 0, 622.1, 147, 16);
             AutomationProperties.SetName(checks[0], "CALL MODE (BETA)");
             checks[1] = new GlassCallsCheck { Text = "HER VOICE IN YOUR MIC" };
-            Put(checks[1], 171, 622.1, 26 + Math.Ceiling(MainframeTheme.GlassTyper.Measure("HER VOICE IN YOUR MIC", MainframeTheme.GlassFonts.CallsCheck)), 16);
-            AutomationProperties.SetName(checks[1], "HER VOICE IN YOUR MIC");
-            checks[0].PointerPressed += (_, e) => { if (e.GetCurrentPoint(checks[0]).Properties.IsLeftButtonPressed) Flip(true); };
-            checks[1].PointerPressed += (_, e) => { if (e.GetCurrentPoint(checks[1]).Properties.IsLeftButtonPressed) Flip(false); };
+            Put(checks[1], 171, 622.1, 181, 16);
+            AutomationProperties.SetName(checks[1], "HER VOICE IN YOUR MIC, not yet implemented on Linux");
+            note = new GlassCaption { Text = "(NOT YET IMPLEMENTED)", Size = 10, Track = .1, Ellipsis = true, Ink = new SolidColorBrush(Color.FromArgb(200, 232, 66, 63)) };
+            Put(note, 171, 640, 181, 10);
+            checks[0].Activated += delegate { Flip(true); };
+            checks[1].Activated += delegate { Flip(false); };
+            cta.Activated += Run;
             Refresh();
             portrait.Step(0);
             portrait.InvalidateVisual();
@@ -576,6 +614,15 @@ namespace CapriDesktop
             Canvas.SetLeft(control, x); Canvas.SetTop(control, y);
             control.Width = w; control.Height = h;
             Children.Add(control);
+        }
+        private static int RiseGroup(double top)
+        {
+            if (top < 100) return 0;
+            if (top < 274) return 1;
+            if (top < 500) return 2;
+            if (top < 560) return 3;
+            if (top < 610) return 4;
+            return 5;
         }
         internal void Pick(int mode) { if (mode < 0 || mode >= rows.Length) return; picked = mode; Refresh(); Changed?.Invoke(); }
         internal void Run()
@@ -593,8 +640,25 @@ namespace CapriDesktop
             if (!MainframeTheme.Silent) Sfx.Play(Cue.Click);
             Refresh(); Changed?.Invoke();
         }
+        private void Sync()
+        {
+            int live = Live, fresh = liveLast < 0 ? 0 : live & ~liveLast;
+            if (fresh != 0)
+            {
+                portrait.BeginConnect(Environment.TickCount);
+                picked = Lowest(fresh);
+            }
+            else if (liveLast < 0 && live != 0 && (live & (1 << picked)) == 0) picked = Lowest(live);
+            liveLast = live;
+        }
+        internal static int Lowest(int mask)
+        {
+            for (int i = 0; i < GlassCallsUi.Names.Length; i++) if ((mask & (1 << i)) != 0) return i;
+            return 0;
+        }
         private void Refresh()
         {
+            Sync();
             for (int i = 0; i < rows.Length; i++)
             {
                 rows[i].On = (Live & (1 << i)) != 0;
@@ -614,7 +678,6 @@ namespace CapriDesktop
         internal void Enter(double now)
         {
             enterAt = now; entered = true;
-            if (MainframeTheme.Motion == GlassMotionMode.Full) portrait.BeginConnect(now);
             Refresh();
             Posed(now);
             if (!MainframeTheme.MotionOff) timer.Start();
@@ -631,17 +694,27 @@ namespace CapriDesktop
         internal double RunAge(double now) { return now - runAt; }
         private void Posed(double now)
         {
-            bool moving = entered && !MainframeTheme.MotionOff && MainframeTheme.Motion != GlassMotionMode.Light && !double.IsNaN(enterAt) && now >= enterAt && now < enterAt + 420;
-            double ms = now - enterAt;
+            bool moving = entered && MainframeTheme.Motion == GlassMotionMode.Full && !double.IsNaN(enterAt) && now >= enterAt && now < enterAt + 700;
             if (moving)
             {
+                double ms = now - enterAt;
                 foreach (Control child in Children)
                 {
                     double top = Canvas.GetTop(child);
-                    double delay = top >= 274 && top < 530 ? 80 + (top - 274) / 52 * 40 : top >= 530 ? 220 : 0;
-                    double k = Math.Max(0, Math.Min(1, (ms - delay) / 200.0));
-                    child.Opacity = k;
-                    child.RenderTransform = new TranslateTransform(0, 12 * (1 - k));
+                    GlassCallsRow row = child as GlassCallsRow;
+                    if (row != null)
+                    {
+                        double r = Math.Max(0, Math.Min(1, (ms - GlassCallsUi.RowDelay(row.Index, false)) / 260));
+                        double up = GlassEase.Out.At(r);
+                        child.Opacity = up;
+                        child.RenderTransform = new TranslateTransform(0, 7 * (1 - up));
+                        continue;
+                    }
+                    int index = RiseGroup(top);
+                    double k = Math.Max(0, Math.Min(1, (ms - Math.Min(index, 6) * 30) / 320));
+                    double rise = GlassEase.Out.At(k);
+                    child.Opacity = rise;
+                    child.RenderTransform = new TranslateTransform(18 * (1 - rise), 0);
                 }
                 last = 0;
             }
@@ -650,9 +723,6 @@ namespace CapriDesktop
                 foreach (Control child in Children) { child.Opacity = 1; child.RenderTransform = null; }
                 last = 1;
             }
-            double runAge = now - runAt;
-            if (entered && !MainframeTheme.MotionOff && MainframeTheme.Motion == GlassMotionMode.Full && runAge >= 0 && runAge < 460 && picked >= 0 && picked < rows.Length)
-                rows[picked].InvalidateVisual();
         }
     }
 }
