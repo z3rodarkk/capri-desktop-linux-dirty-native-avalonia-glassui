@@ -84,7 +84,7 @@ namespace CapriDesktop
 
         private void UpdateLiteCadence()
         {
-            TimeSpan interval = TimeSpan.FromMilliseconds(QuietPng ? 100 : 33);
+            TimeSpan interval = TimeSpan.FromMilliseconds(QuietPng ? 100 : FrameMs());
             if (frames.Interval != interval) frames.Interval = interval;
         }
 
