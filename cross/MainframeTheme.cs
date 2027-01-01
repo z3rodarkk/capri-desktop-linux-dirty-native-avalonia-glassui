@@ -361,10 +361,28 @@ namespace CapriDesktop
                 if (settled != 1) throw new Exception("A tween did not settle: " + settled + ".");
                 System.Threading.Thread.Sleep(150);
                 if (tween.Moving) throw new Exception("A settled tween still said it was moving.");
+                var inks = new GlassTween(null);
+                Color clearRed = Color.FromArgb(0, 255, 0, 0), blueInk = Color.FromArgb(255, 0, 0, 255);
+                if (inks.Value("ink", clearRed, 100, GlassEase.Linear, 0, GlassKind.Look) != clearRed) throw new Exception("The first colour changed.");
+                inks.Value("ink", blueInk, 100, GlassEase.Linear, 0, GlassKind.Look);
+                Color halfInk = inks.Value("ink", clearRed, 100, GlassEase.Linear, 50, GlassKind.Look);
+                Color backInk = inks.Value("ink", clearRed, 100, GlassEase.Linear, 75, GlassKind.Look);
+                if (halfInk != Color.FromArgb(128, 0, 0, 255) || backInk != Color.FromArgb(96, 0, 0, 255)) throw new Exception("A transparent colour bled into the return: " + halfInk + " / " + backInk + ".");
+                inks.Value("tint", Color.FromArgb(64, 255, 0, 0), 100, GlassEase.Linear, 0, GlassKind.Look);
+                inks.Value("tint", Color.FromArgb(192, 0, 0, 255), 100, GlassEase.Linear, 0, GlassKind.Look);
+                Color tint = inks.Value("tint", Color.FromArgb(192, 0, 0, 255), 100, GlassEase.Linear, 50, GlassKind.Look);
+                if (tint.A != 128 || tint.R != 64 || tint.G != 0 || tint.B != 191) throw new Exception("The tint lost its alpha weights: " + tint + ".");
+                Color clearBlue = Color.FromArgb(0, 0, 0, 255);
+                inks.Value("clear", clearRed, 100, GlassEase.Linear, 0, GlassKind.Look);
+                inks.Value("clear", clearBlue, 100, GlassEase.Linear, 0, GlassKind.Look);
+                if (inks.Value("clear", clearBlue, 100, GlassEase.Linear, 50, GlassKind.Look).A != 0) throw new Exception("An invisible mix retained colour.");
+                inks.Reduced = true;
+                Color snapInk = inks.Value("tint", blueInk, 100, GlassEase.Back, 75, GlassKind.Look);
+                if (snapInk != blueInk || inks.Moving) throw new Exception("Reduced motion did not snap the colour to its end state: " + snapInk + ".");
                 tween.Reduced = true;
                 double snap = tween.Value("hover", 0, 100, GlassEase.Back, now + 200);
                 if (snap != 0 || tween.Moving) throw new Exception("Reduced motion did not snap to its end state: " + snap + ".");
-                checks.Add("PASS glass motion: ease curves match the board samples, tweens run halfway, settle, stop their clock and snap to their end state in reduced motion");
+                checks.Add("PASS glass motion: ease curves match the board samples, tweens run halfway, settle, stop their clock, snap to their end state in reduced motion and mix colours premultiplied");
                 var card = new GlassCard { Width = 200, Height = 100 };
                 var tile = new GlassTile { Icon = "computer", TagText = "DO", NameText = "HER COMPUTER", Hue = 0, Width = 102, Height = 92 };
                 var chip = new GlassChip { Icon = "apps", Text = "ALL", Count = 35, Width = 70, Height = 46 };
@@ -1248,7 +1266,15 @@ namespace CapriDesktop
             internal GlassCurve Curve;
             internal GlassKind Kind;
         }
-        private readonly Dictionary<string, Track> tracks = new Dictionary<string, Track>(StringComparer.Ordinal);
+        private sealed class ColourTrack
+        {
+            internal Color From, To;
+            internal double Start, End = double.NegativeInfinity;
+            internal GlassCurve Curve;
+            internal GlassKind Kind;
+        }
+        private readonly Dictionary<string, Track> numbers = new Dictionary<string, Track>(StringComparer.Ordinal);
+        private readonly Dictionary<string, ColourTrack> colours = new Dictionary<string, ColourTrack>(StringComparer.Ordinal);
         private static readonly DispatcherTimer clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
         private static readonly List<GlassTween> all = new List<GlassTween>();
         private readonly Action changed;
@@ -1265,7 +1291,8 @@ namespace CapriDesktop
                 if (reduced == value) return;
                 reduced = value;
                 if (!value) return;
-                foreach (Track track in tracks.Values) track.End = double.NegativeInfinity;
+                foreach (Track track in numbers.Values) track.End = double.NegativeInfinity;
+                foreach (ColourTrack track in colours.Values) track.End = double.NegativeInfinity;
                 clock.Stop();
                 if (changed != null) changed();
             }
@@ -1274,8 +1301,8 @@ namespace CapriDesktop
         internal double Play(string key, double ms, GlassCurve curve, double now, GlassKind kind = GlassKind.Look)
         {
             Track track;
-            tracks.TryGetValue(key, out track);
-            if (track == null) tracks[key] = track = new Track { Curve = curve, Kind = kind };
+            numbers.TryGetValue(key, out track);
+            if (track == null) numbers[key] = track = new Track { Curve = curve, Kind = kind };
             if (reduced || Snap(kind) || ms <= 0) { track.From = track.To = 1; track.End = double.NegativeInfinity; return 1; }
             track.From = 0; track.To = 1; track.Curve = curve; track.Kind = kind;
             track.Start = now; track.End = now + Span(kind, ms);
@@ -1285,7 +1312,7 @@ namespace CapriDesktop
         internal double Value(string key, double target, double ms, GlassCurve curve, double now, GlassKind kind)
         {
             Track track;
-            if (!tracks.TryGetValue(key, out track)) { tracks[key] = track = new Track { From = target, To = target, Curve = curve, Kind = kind }; return target; }
+            if (!numbers.TryGetValue(key, out track)) { numbers[key] = track = new Track { From = target, To = target, Curve = curve, Kind = kind }; return target; }
             bool running = now < track.End;
             if (!running && track.To == target) return target;
             if (reduced || Snap(kind) || ms <= 0)
@@ -1305,6 +1332,39 @@ namespace CapriDesktop
             Keep();
             return track.From;
         }
+        internal Color Value(string key, Color target, double ms, GlassCurve curve, double now, GlassKind kind = GlassKind.Look)
+        {
+            ColourTrack track;
+            if (!colours.TryGetValue(key, out track)) { colours[key] = track = new ColourTrack { From = target, To = target, Curve = curve, Kind = kind }; return target; }
+            bool running = now < track.End;
+            if (!running && track.To == target) return target;
+            Color shown = running ? Mix(track.From, track.To, track.Curve.At((now - track.Start) / (track.End - track.Start))) : track.To;
+            if (reduced || Snap(kind) || ms <= 0)
+            {
+                track.From = track.To = target;
+                track.End = double.NegativeInfinity;
+                return target;
+            }
+            if (track.To == target && running) { Keep(); return shown; }
+            if (track.To == target) return target;
+            track.From = shown;
+            track.To = target;
+            track.Curve = curve;
+            track.Kind = kind;
+            track.Start = now;
+            track.End = now + Span(kind, ms);
+            Keep();
+            return track.From;
+        }
+        private static Color Mix(Color from, Color to, double t)
+        {
+            if (t <= 0) return from;
+            if (t >= 1) return to;
+            double alpha = from.A + (to.A - from.A) * t;
+            if (alpha <= 0) return Color.FromArgb(0, 0, 0, 0);
+            double weight = from.A == to.A ? t : to.A * t / alpha;
+            return Color.FromArgb((byte)Math.Floor(alpha + .5), (byte)Math.Floor(from.R + (to.R - from.R) * weight + .5), (byte)Math.Floor(from.G + (to.G - from.G) * weight + .5), (byte)Math.Floor(from.B + (to.B - from.B) * weight + .5));
+        }
         private void Keep()
         {
             if (clock.IsEnabled) return;
@@ -1314,7 +1374,8 @@ namespace CapriDesktop
         {
             bool moving = false;
             double now = Environment.TickCount;
-            foreach (Track track in tracks.Values) if (now < track.End) { moving = true; break; }
+            foreach (Track track in numbers.Values) if (now < track.End) { moving = true; break; }
+            if (!moving) foreach (ColourTrack track in colours.Values) if (now < track.End) { moving = true; break; }
             if (!moving) clock.Stop();
             if (changed != null) changed();
         }
@@ -1323,11 +1384,18 @@ namespace CapriDesktop
             get
             {
                 double now = Environment.TickCount;
-                foreach (Track track in tracks.Values) if (now < track.End) return true;
+                foreach (Track track in numbers.Values) if (now < track.End) return true;
+                foreach (ColourTrack track in colours.Values) if (now < track.End) return true;
                 return false;
             }
         }
-        internal void Forget(string key) { Track track; if (tracks.TryGetValue(key, out track)) { track.End = double.NegativeInfinity; tracks.Remove(key); } }
+        internal void Forget(string key)
+        {
+            Track track;
+            if (numbers.TryGetValue(key, out track)) { track.End = double.NegativeInfinity; numbers.Remove(key); }
+            ColourTrack colour;
+            if (colours.TryGetValue(key, out colour)) { colour.End = double.NegativeInfinity; colours.Remove(key); }
+        }
     }
 
     internal sealed class GlassEyeball
