@@ -440,7 +440,7 @@ namespace CapriDesktop
                 {
                     GlassCallsPage calls = homeCard.Calls;
                     if (calls == null || calls.Width != 438 || calls.Height != 704) throw new Exception("The glass CALLS page is missing or sized wrong.");
-                    if (calls.Picked != 0 || !calls.PortraitLive || calls.PortraitStatus != "IN CALL · SQUAD VC" || calls.PortraitClock != "04:27" || calls.CtaText != "END HOLOCALL" || !calls.CallModeOn || calls.VoiceMicOn)
+                    if (calls.Picked != 0 || !calls.PortraitLive || calls.PortraitStatus != "IN CALL · SQUAD VC" || calls.PortraitClock != "04:27" || calls.CtaText != "END HOLOCALL" || calls.CallModeOn || calls.VoiceMicOn)
                         throw new Exception("The glass CALLS page did not start in the holocall state: " + calls.Picked + " / " + calls.PortraitStatus + " / " + calls.PortraitClock + " / " + calls.CtaText);
                     homeCard.ShowTab(1);
                     if (!calls.IsVisible || !calls.Ticking) throw new Exception("Opening the CALLS tab did not enter the page.");
@@ -449,9 +449,9 @@ namespace CapriDesktop
                     calls.Pick(-1); calls.Pick(5);
                     if (calls.Picked != 0) throw new Exception("A bad CALLS mode index moved the choice.");
                     homeCard.Strike(Key.D3);
-                    if (calls.Picked != 2 || calls.CtaText != "TURN ON CAPRI CAMERA") throw new Exception("D3 did not pick CAPRI Camera: " + calls.Picked + " / " + calls.CtaText);
+                    if (calls.Picked != 2 || calls.CtaText != "END CAPRI CAMERA") throw new Exception("D3 did not move the holocall to CAPRI Camera: " + calls.Picked + " / " + calls.CtaText);
                     homeCard.Strike(Key.NumPad5);
-                    if (calls.Picked != 4 || calls.CtaText != "PAIR A PHONE") throw new Exception("NumPad5 did not pick Phone: " + calls.Picked + " / " + calls.CtaText);
+                    if (calls.Picked != 4 || calls.CtaText != "END PHONE") throw new Exception("NumPad5 did not move the holocall to Phone: " + calls.Picked + " / " + calls.CtaText);
                     calls.Pick(0);
                     homeCard.Strike(Key.F);
                     if (calls.RunCount != 1 || calls.CtaText != "START HOLOCALL" || calls.PortraitLive) throw new Exception("F did not end the holocall or update the CTA: " + calls.RunCount + " / " + calls.CtaText);
@@ -463,9 +463,28 @@ namespace CapriDesktop
                         calls.CheckAt(1).RaiseEvent(LeftPress(calls.CheckAt(1), mouse));
                         calls.Cta.RaiseEvent(LeftPress(calls.Cta, mouse));
                     }
-                    if (calls.CallModeOn || !calls.VoiceMicOn || calls.RunCount != 3) throw new Exception("The CALLS checks or CTA click did not toggle/run: " + calls.CallModeOn + " / " + calls.VoiceMicOn + " / " + calls.RunCount);
-                    calls.Flip(true); calls.Flip(false);
-                    if (!calls.CallModeOn || calls.VoiceMicOn) throw new Exception("The CALLS checks did not toggle back.");
+                    if (!calls.CallModeOn || calls.VoiceMicOn || calls.RunCount != 3) throw new Exception("The CALLS check or CTA click did not toggle/run: " + calls.CallModeOn + " / " + calls.VoiceMicOn + " / " + calls.RunCount);
+                    calls.Flip(true);
+                    if (calls.CallModeOn || calls.VoiceMicOn) throw new Exception("The CALLS check did not toggle back.");
+                    if (calls.CheckAt(1).Focusable) throw new Exception("The CALLS mic check is still reachable, though Linux has no voice in your mic.");
+                    using (var mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                        calls.CheckAt(1).RaiseEvent(LeftPress(calls.CheckAt(1), mouse));
+                    if (calls.VoiceMicOn) throw new Exception("A CALLS mic check press turned on a feature Linux does not have.");
+                    calls.Run();
+                    calls.Pick(3);
+                    if (calls.Live != 1 << 3 || !((GlassCallsRow)calls.RowAt(3)).On || ((GlassCallsRow)calls.RowAt(0)).On || calls.PortraitStatus != "IN YOUR ROOM")
+                        throw new Exception("Picking a CALLS row did not uncheck the holocall: " + calls.Live + " / " + calls.PortraitStatus);
+                    calls.Pick(0);
+                    if (calls.Live != 1 << 0 || !((GlassCallsRow)calls.RowAt(0)).On || ((GlassCallsRow)calls.RowAt(3)).On || calls.PortraitStatus != "IN CALL · SQUAD VC" || calls.CtaText != "END HOLOCALL")
+                        throw new Exception("Picking the holocall back did not leave it as the only one on: " + calls.Live + " / " + calls.CtaText);
+                    calls.Run();
+                    if (calls.Live != 0 || ((GlassCallsRow)calls.RowAt(0)).On || calls.CtaText != "START HOLOCALL" || calls.PortraitLive)
+                        throw new Exception("Ending the CALLS mode left it on: " + calls.Live + " / " + calls.CtaText);
+                    calls.Pick(2);
+                    if (calls.Live != 0 || ((GlassCallsRow)calls.RowAt(2)).On || calls.CtaText != "TURN ON CAPRI CAMERA")
+                        throw new Exception("A CALLS pick with nothing running turned a mode on by itself: " + calls.Live + " / " + calls.CtaText);
+                    calls.Run();
+                    calls.Live = 1 << 0;
                     if (calls.CheckAt(0).Width != 147 || calls.CheckAt(1).Width != 181 || calls.MicNote != "(NOT YET IMPLEMENTED)")
                         throw new Exception("The glass CALLS checks lost their fixed boxes or the mic's not-yet note: " + calls.CheckAt(0).Width + " / " + calls.CheckAt(1).Width + " / " + calls.MicNote);
                     calls.Pick(2);
@@ -488,9 +507,12 @@ namespace CapriDesktop
                     }
                     calls.RowAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
                     if (calls.Picked != 1) throw new Exception("Enter on a focused CALLS row did not pick it: " + calls.Picked);
+                    if (!MainframeTheme.KeyboardUsed) throw new Exception("A CALLS key press did not raise her keyboard mark.");
+                    using (var mouse = new Avalonia.Input.Pointer(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                        calls.RowAt(2).RaiseEvent(LeftPress(calls.RowAt(2), mouse, new Point(8, 8)));
+                    if (MainframeTheme.KeyboardUsed) throw new Exception("A CALLS mouse click kept her keyboard mark, so the cyan ring stays on the last row.");
                     calls.CheckAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
-                    if (!calls.VoiceMicOn) throw new Exception("Space on the focused CALLS mic check did not toggle it.");
-                    calls.CheckAt(1).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+                    if (calls.VoiceMicOn) throw new Exception("Space on the CALLS mic check toggled a feature Linux does not have.");
                     int runs = calls.RunCount;
                     calls.Cta.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
                     if (calls.RunCount != runs + 1) throw new Exception("Enter on the focused CALLS CTA did not run it.");
@@ -520,7 +542,7 @@ namespace CapriDesktop
                         double mid = (top + bottom) / 2.0;
                         if (Math.Abs(mid - 21) > 1.5) throw new Exception("The CALLS CTA label sits off her baseline: ink rows " + top + "-" + bottom + ".");
                     }
-                    checks.Add("PASS glass calls hit: a row's whole 438x46 box catches the pointer, one press picks it once, the focused row, mic check and CTA answer Enter and Space, the checks keep their fixed 147 and 181 boxes with the mic's not-yet note, and the CTA label sits on her baseline");
+                    checks.Add("PASS glass calls hit: a row's whole 438x46 box catches the pointer, one press picks it once, the focused row and CTA answer Enter and Space, a key press raises her cyan mark and a click clears it, picking a mode unchecks the one that was running, the mic check stays off limits with its not-yet note, and the CTA label and key cap sit on her baseline");
                     var portraitPage = new GlassCallsPage();
                     portraitPage.Settle();
                     portraitPage.Measure(new Size(438, 704)); portraitPage.Arrange(new Rect(0, 0, 438, 704));

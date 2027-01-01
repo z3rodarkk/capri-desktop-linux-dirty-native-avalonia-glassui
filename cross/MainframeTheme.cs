@@ -75,6 +75,7 @@ namespace CapriDesktop
         internal static GlassMotionMode Motion { get { return motion; } }
         internal static bool MotionOff { get { return motion == GlassMotionMode.Off; } }
         internal static bool Silent;
+        internal static bool KeyboardUsed;
         internal static void UseMotion(GlassMotionMode mode) { motion = (GlassMotionMode)ClampMotion((int)mode); GlassTween.Wake(); }
         // Fluent menu items and submenu presenters use DynamicResources instead of
         // inheriting ContextMenu.Foreground. Keep those resources inside this menu

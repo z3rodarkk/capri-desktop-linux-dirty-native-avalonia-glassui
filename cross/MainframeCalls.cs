@@ -279,7 +279,7 @@ namespace CapriDesktop
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); Activate(); };
+            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); MainframeTheme.KeyboardUsed = false; Activate(); };
             PointerReleased += (_, e) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerCaptureLost += (_, _) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerEntered += (_, _) => { InvalidateVisual(); };
@@ -300,7 +300,7 @@ namespace CapriDesktop
         }
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (e.Key == Key.Enter || e.Key == Key.Space) { Activate(); e.Handled = true; return; }
+            if (e.Key == Key.Enter || e.Key == Key.Space) { MainframeTheme.KeyboardUsed = true; Activate(); e.Handled = true; return; }
             base.OnKeyDown(e);
         }
         internal static double LockScaleOf(double t) { return 1.16 + (1 - 1.16) * GlassEase.Back.At(Math.Max(0, Math.Min(1, t))); }
@@ -366,7 +366,7 @@ namespace CapriDesktop
                     using (context.PushTransform(Matrix.CreateScale(k, k) * Matrix.CreateTranslation(LockPivot(br.Center.X, k), LockPivot(br.Center.Y, k))))
                         MainframeTheme.Brackets(context, br, new SolidColorBrush(cyan), 12, 2);
             }
-            if (IsKeyboardFocusWithin)
+            if (IsKeyboardFocusWithin && MainframeTheme.KeyboardUsed)
                 context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
         }
     }
@@ -375,7 +375,7 @@ namespace CapriDesktop
     {
         private static readonly Color Red = Color.FromArgb(255, 255, 95, 88), Cyan = Color.FromArgb(255, 94, 240, 246), Deep = Color.FromArgb(255, 22, 10, 14), Ink = Color.FromArgb(255, 255, 138, 132), Hot = Color.FromArgb(255, 255, 179, 174);
         internal string Text;
-        internal bool Checked;
+        internal bool Checked, Usable = true;
         internal event Action Activated;
         private readonly GlassTween tween;
         private bool pressed, wasChecked;
@@ -385,11 +385,17 @@ namespace CapriDesktop
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); if (Activated != null) Program.Guard(Activated); };
+            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); MainframeTheme.KeyboardUsed = false; if (Activated != null) Program.Guard(Activated); };
             PointerReleased += (_, e) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerCaptureLost += (_, _) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
             PointerExited += (_, _) => { tween.Value("hover", 0, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
+        }
+        internal void SetUsable(bool usable)
+        {
+            if (Usable == usable) return;
+            Usable = usable; Focusable = usable; Cursor = usable ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+            InvalidateVisual();
         }
         internal void Set(bool value)
         {
@@ -401,8 +407,10 @@ namespace CapriDesktop
         }
         protected override void OnKeyDown(KeyEventArgs e)
         {
+            if (!Usable) { base.OnKeyDown(e); return; }
             if (e.Key == Key.Enter || e.Key == Key.Space)
             {
+                MainframeTheme.KeyboardUsed = true;
                 if (Activated != null) Program.Guard(Activated);
                 e.Handled = true; return;
             }
@@ -425,7 +433,8 @@ namespace CapriDesktop
             int look = MainframeTheme.GlassShade;
             Color red = Red, cyan = Cyan, deep = Deep, ink = Ink, hot = Hot;
             if (look > 0) { red = MainframeTheme.MapGlass(red, look); cyan = MainframeTheme.MapGlass(cyan, look); deep = MainframeTheme.MapGlass(deep, look); ink = MainframeTheme.MapGlass(ink, look); hot = MainframeTheme.MapGlass(hot, look); }
-            Color label = tween.Value("ink", IsPointerOver ? hot : ink, 150, GlassEase.Out, now, GlassKind.Look);
+            Color label = tween.Value("ink", Usable && IsPointerOver ? hot : ink, 150, GlassEase.Out, now, GlassKind.Look);
+            if (!Usable) label = Color.FromArgb(153, label.R, label.G, label.B);
             double scale = 1 - .06 * press;
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(box.Width * (1 - scale) / 2, box.Height * (1 - scale) / 2)))
             {
@@ -436,7 +445,7 @@ namespace CapriDesktop
                 else PaintMark(context, mark, Checked, red, cyan, deep);
                 MainframeTheme.GlassTyper.Draw(context, Text, MainframeTheme.GlassFonts.CallsCheck, new SolidColorBrush(label), new Rect(26, 0, box.Width - 26, box.Height));
             }
-            if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
+            if (IsKeyboardFocusWithin && MainframeTheme.KeyboardUsed) context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
         }
         private void PaintMark(DrawingContext context, Rect b, bool on, Color red, Color cyan, Color deep)
         {
@@ -464,7 +473,7 @@ namespace CapriDesktop
         {
             Focusable = true; Cursor = new Cursor(StandardCursorType.Hand);
             tween = new GlassTween(InvalidateVisual);
-            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); if (Activated != null) Program.Guard(Activated); };
+            PointerPressed += (_, e) => { if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return; Focus(); pressed = true; tween.Value("press", 1, 60, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); MainframeTheme.KeyboardUsed = false; if (Activated != null) Program.Guard(Activated); };
             PointerReleased += (_, e) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerCaptureLost += (_, _) => { if (!pressed) return; pressed = false; tween.Value("press", 0, 240, GlassEase.Back, Environment.TickCount, GlassKind.Move); InvalidateVisual(); };
             PointerEntered += (_, _) => { tween.Value("hover", 1, 150, GlassEase.Out, Environment.TickCount); InvalidateVisual(); };
@@ -482,6 +491,7 @@ namespace CapriDesktop
         {
             if (e.Key == Key.Enter || e.Key == Key.Space)
             {
+                MainframeTheme.KeyboardUsed = true;
                 if (Activated != null) Program.Guard(Activated);
                 e.Handled = true; return;
             }
@@ -529,7 +539,7 @@ namespace CapriDesktop
                     MainframeTheme.GlassTyper.Draw(context, KeyCap, MainframeTheme.GlassFonts.CallsKey, new SolidColorBrush(ink), k, TextAlignment.Center);
                 }
             }
-            if (IsKeyboardFocusWithin) context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
+            if (IsKeyboardFocusWithin && MainframeTheme.KeyboardUsed) context.DrawRectangle(null, new Pen(new SolidColorBrush(cyan), 1), new Rect(-2.5, -2.5, box.Width + 5, box.Height + 5));
         }
     }
 
@@ -571,7 +581,7 @@ namespace CapriDesktop
         {
             Width = 438; Height = 704; Focusable = false; ClipToBounds = true;
             tween = new GlassTween(InvalidateVisual);
-            CallMode = true; VoiceInMic = false; Live = 1;
+            CallMode = false; VoiceInMic = false; Live = 1;
             portrait = new GlassCallsPortrait();
             Put(portrait, 0, 0, 438, 220);
             double headW = MainframeTheme.GlassTyper.Measure("CALL HER", MainframeTheme.GlassFonts.CallsHead);
@@ -602,7 +612,7 @@ namespace CapriDesktop
             note = new GlassCaption { Text = "(NOT YET IMPLEMENTED)", Size = 10, Track = .1, Ellipsis = true, Ink = new SolidColorBrush(Color.FromArgb(200, 232, 66, 63)) };
             Put(note, 171, 640, 181, 10);
             checks[0].Activated += delegate { Flip(true); };
-            checks[1].Activated += delegate { Flip(false); };
+            checks[1].SetUsable(false);
             cta.Activated += Run;
             Refresh();
             portrait.Step(0);
@@ -624,11 +634,16 @@ namespace CapriDesktop
             if (top < 610) return 4;
             return 5;
         }
-        internal void Pick(int mode) { if (mode < 0 || mode >= rows.Length) return; picked = mode; Refresh(); Changed?.Invoke(); }
+        internal void Pick(int mode)
+        {
+            if (mode < 0 || mode >= rows.Length) return;
+            picked = mode;
+            if (Live != 0) Live = 1 << picked;
+            Refresh(); Changed?.Invoke();
+        }
         internal void Run()
         {
-            int bit = 1 << picked;
-            Live = (Live & bit) != 0 ? Live & ~bit : Live | bit;
+            Live = Live != 0 ? 0 : 1 << picked;
             runAt = Environment.TickCount;
             RunCount++;
             if (!MainframeTheme.Silent) Sfx.Play(Cue.Click);
@@ -642,34 +657,23 @@ namespace CapriDesktop
         }
         private void Sync()
         {
-            int live = Live, fresh = liveLast < 0 ? 0 : live & ~liveLast;
-            if (fresh != 0)
-            {
-                portrait.BeginConnect(Environment.TickCount);
-                picked = Lowest(fresh);
-            }
-            else if (liveLast < 0 && live != 0 && (live & (1 << picked)) == 0) picked = Lowest(live);
-            liveLast = live;
-        }
-        internal static int Lowest(int mask)
-        {
-            for (int i = 0; i < GlassCallsUi.Names.Length; i++) if ((mask & (1 << i)) != 0) return i;
-            return 0;
+            if (Live != 0 && liveLast == 0) portrait.BeginConnect(Environment.TickCount);
+            liveLast = Live;
         }
         private void Refresh()
         {
             Sync();
             for (int i = 0; i < rows.Length; i++)
             {
-                rows[i].On = (Live & (1 << i)) != 0;
+                rows[i].On = i == picked && Live != 0;
                 rows[i].SetPicked(i == picked);
             }
             checks[0].Set(CallMode); checks[1].Set(VoiceInMic);
-            bool live = (Live & (1 << picked)) != 0;
+            bool live = Live != 0;
             cta.Text = GlassCallsUi.ButtonText(picked, live);
             cta.SetLit(live);
             string callName = string.IsNullOrEmpty(CallName) ? "" : " · " + CallName.ToUpperInvariant();
-            string text = (Live & 2) != 0 ? "FULL SIZE" + callName : (Live & 1) != 0 ? "IN CALL" + callName : (Live & 4) != 0 ? "ON CAMERA IN YOUR CALLS" : (Live & 8) != 0 ? "IN YOUR ROOM" : "IDLE";
+            string text = !live ? "IDLE" : picked == 1 ? "FULL SIZE" + callName : picked == 0 ? "IN CALL" + callName : picked == 2 ? "ON CAMERA IN YOUR CALLS" : picked == 3 ? "IN YOUR ROOM" : "IDLE";
             portrait.StatusText = text;
             portrait.Elapsed = Elapsed;
             portrait.SetLive(text != "IDLE", Environment.TickCount);
